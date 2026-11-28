@@ -1,5 +1,8 @@
 # TunaOS ISO Builder
 
+> **Development moved to [tuna-os/media-writer](https://github.com/tuna-os/media-writer)**
+> (`iso-builder/`). This repository keeps its history.
+
 Build a bootable **live ISO** from any bootable container image — **entirely in your browser**. No server, no upload: CI uses the same engine ([tacklebox](https://github.com/tuna-os/tacklebox)). We compile it to WebAssembly, and it runs client-side.
 
 **Live:** <https://iso.tunaos.org>
