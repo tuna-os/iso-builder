@@ -28,9 +28,9 @@ const PREBUILT = {
   "bonito-gnome": { url: "https://download.tunaos.org/live-isos/bonito-gnome-latest.iso", size: 7_000_000_000 },
 };
 const WRITER = { version: "1.0.0", assets: {
-  macos: { url: "https://github.com/tuna-os/iso-builder/releases/download/media-writer-v1.0.0/TunaOS-Media-Writer-macOS.dmg" },
-  "windows-x64": { url: "https://github.com/tuna-os/iso-builder/releases/download/media-writer-v1.0.0/TunaOS-Media-Writer-Windows-x64.msi" },
-  "linux-x86_64": { url: "https://github.com/tuna-os/iso-builder/releases/download/media-writer-v1.0.0/TunaOS-Media-Writer-Linux-x86_64.flatpak" },
+  macos: { url: "https://github.com/tuna-os/media-writer/releases/download/media-writer-v1.0.0/TunaOS-Media-Writer-macOS.dmg" },
+  "windows-x64": { url: "https://github.com/tuna-os/media-writer/releases/download/media-writer-v1.0.0/TunaOS-Media-Writer-Windows-x64.msi" },
+  "linux-x86_64": { url: "https://github.com/tuna-os/media-writer/releases/download/media-writer-v1.0.0/TunaOS-Media-Writer-Linux-x86_64.flatpak" },
 } };
 
 async function open(page, { prebuilt = PREBUILT, mediaWriter = null, deviceMemory = 16, freeGB = 100, url = "/", platform = "Linux", architecture = null, catalog = "unqualified", mobile = false } = {}) {
