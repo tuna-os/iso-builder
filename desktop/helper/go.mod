@@ -7,7 +7,7 @@ go 1.27.0
 // `go run ./cmd/build-engine` (see desktop/README.md).
 require (
 	github.com/tuna-os/iso-builder/safedrives v0.0.0
-	github.com/tuna-os/tacklebox v0.1.2-0.20261126161532-29414d553222
+	github.com/tuna-os/tacklebox v0.1.2-0.20261130032750-3d98a0d62e79
 	golang.org/x/sys v0.50.0
 	howett.net/plist v1.0.1
 )
