@@ -142,9 +142,7 @@ jobs:
   # The gated jobs also run when this job itself fails (result != success), so a
   # broken selector can never turn a required check into a vacuous skip.
   #   native: native/** or this workflow (the Go module the three OS jobs test)
-  #   code:   anything except docs/examples/licence-type files and desktop/**
-  #           (TunaOS Media Writer: nothing here builds, tests or deploys it; its
-  #           own media-writer-*.yml workflows cover it)
+  #   code:   anything except docs/examples/licence-type files
   #   catalog: the catalog sources scripts/verify-catalog.py reads. The registry
   #           check is for the weekly schedule; a pull request or push runs it
   #           only when it could change the answer.
@@ -175,7 +173,7 @@ jobs:
           while IFS= read -r -d '' path; do
             case "$path" in
               native/*|.github/workflows/ci.yml) native=true; code=true ;;
-              *.md|docs/*|LICENSE|examples/*|.editorconfig|.github/CODEOWNERS|desktop/*) ;;
+              *.md|docs/*|LICENSE|examples/*|.editorconfig|.github/CODEOWNERS) ;;
               *) code=true ;;
             esac
             case "$path" in

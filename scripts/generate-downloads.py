@@ -5,7 +5,7 @@ Read at deploy time so the page never carries a hand-copied list. `prebuilt`
 stays in the schema and is always empty: R2 holds no ISOs, and the page builds
 each one from its GHCR image or hands it to Media Writer.
   - TunaOS Media Writer: the newest non-draft, non-prerelease GitHub release of
-    this repository tagged media-writer-v*, keyed by platform.
+    tuna-os/media-writer tagged media-writer-v*, keyed by platform.
 
 A release list that cannot be read leaves the app out and prints a GitHub
 Actions warning: the page then offers fewer routes, never a dead link.
@@ -19,15 +19,15 @@ import os
 import sys
 import urllib.request
 
-RELEASES_URL = "https://api.github.com/repos/tuna-os/iso-builder/releases?per_page=30"
-RELEASE_HOST = "https://github.com/tuna-os/iso-builder/releases/download/"
+RELEASES_URL = "https://api.github.com/repos/tuna-os/media-writer/releases?per_page=30"
+RELEASE_HOST = "https://github.com/tuna-os/media-writer/releases/download/"
 MEDIA_WRITER_ASSETS = {
     "TunaOS-Media-Writer-macOS.dmg": "macos",
     "TunaOS-Media-Writer-Windows-x64.msi": "windows-x64",
     "TunaOS-Media-Writer-Linux-x86_64.flatpak": "linux-x86_64",
     "TunaOS-Media-Writer-Linux-aarch64.flatpak": "linux-aarch64",
 }
-# signing.json, attached by media-writer-release.yml, records what each
+# signing.json, attached by tuna-os/media-writer release.yml, records what each
 # platform job actually did. Only these values mean the OS will open the app
 # without a warning; anything else (absent, adhoc, unsigned) shows the
 # first-launch hint on the page.

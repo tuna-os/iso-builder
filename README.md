@@ -1,5 +1,8 @@
 # TunaOS ISO Builder
 
+> **Development moved to [tuna-os/media-writer](https://github.com/tuna-os/media-writer)**
+> (`iso-builder/`). This repository keeps its history.
+
 Build a bootable **live ISO** from any bootable container image — **entirely in your browser**. No server, no upload: CI uses the same engine ([tacklebox](https://github.com/tuna-os/tacklebox)). We compile it to WebAssembly, and it runs client-side.
 
 **Live:** <https://iso.tunaos.org>
@@ -29,7 +32,7 @@ For step-by-step browser instructions and current limits, see the [browser quick
 
 **Customize apps and settings** (or `?customize=1`) opens the full builder. It offers any image and platform, Flatpaks, system packages ([remora](https://github.com/tuna-os/remora)), custom repos and a custom registry relay. It also has the build-on-your-computer fallback.
 
-**TunaOS Media Writer** ([`desktop/`](desktop/README.md)) is the native app for macOS (SwiftUI), Windows (WinUI 3) and Linux (GTK4/libadwaita, Flatpak). It builds the same image on your computer with the same engine and writes it to a USB stick. Downloads: the latest [`media-writer-v*` release](https://github.com/tuna-os/iso-builder/releases); `downloads.json` links them from iso.tunaos.org at deploy time.
+**TunaOS Media Writer** is the native app for macOS, Windows and Linux; it lives in [tuna-os/media-writer](https://github.com/tuna-os/media-writer). Besides moving a computer to TunaOS, it writes the installer image to a USB stick with the same tacklebox engine. Downloads: the latest [`media-writer-v*` release](https://github.com/tuna-os/media-writer/releases); `downloads.json` links them from iso.tunaos.org at deploy time.
 
 ---
 
