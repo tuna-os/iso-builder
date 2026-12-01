@@ -57,9 +57,11 @@ The links to app releases come from `downloads.json`. The deploy job makes
 this file with `scripts/generate-downloads.py`. The script reads the GitHub
 releases. Its `prebuilt` section stays in the file and is always empty. If
 the script cannot read the releases, the page does not show the app route.
-Thus the page never links to a missing file. tunaos.org reads the same file
-from its download page, so `app/public/_headers` serves it (and
-`catalog-snapshot.json`) with `Access-Control-Allow-Origin: *`.
+Thus the page never links to a missing file.
+
+tunaos.org reads the same file from its download page, so
+`app/public/_headers` serves it (and `catalog-snapshot.json`) with
+`Access-Control-Allow-Origin: *`.
 
 This page shows only standard, generic x86-64 images. A link that names only
 a TunaOS image, as tunaos.org sends
