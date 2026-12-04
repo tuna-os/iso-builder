@@ -1119,7 +1119,11 @@ jobs:
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /usr/share/swift /usr/local/share/powershell /opt/az \
+            /usr/local/julia* /usr/lib/google-cloud-sdk /usr/lib/jvm
+          docker system prune --all --force >/dev/null 2>&1 || true
+          sudo apt-get clean || true
           df -h /
 
       # A karnataka-gpu strict cell fetches what full-gpu-build uploaded under
@@ -1143,6 +1147,25 @@ jobs:
         with:
           name: browser-evidence-${{ matrix.edition.slug }}-run${{ github.run_id }}-a${{ github.run_attempt }}
           path: e2e/test-results
+
+      # The ISO, its round-trip copy and the guest overlay must coexist. When
+      # they will not, say so before the run dies with ENOSPC writing the
+      # Actions worker log, which leaves no diagnostics (#447).
+      - name: check free disk for the strict guest
+        if: ${{ always() && !cancelled() && github.event.inputs.runner != 'karnataka-gpu' && github.event.inputs.strict_roundtrip_test == 'true' }}
+        timeout-minutes: 5
+        env:
+          SLUG: ${{ matrix.edition.slug }}
+        run: |
+          df -h / "$RUNNER_TEMP"
+          iso="$RUNNER_TEMP/$SLUG.iso"
+          [ -f "$iso" ] || exit 0
+          iso_kb=$(( $(stat -c%s "$iso") / 1024 ))
+          free_kb=$(df --output=avail -k "$RUNNER_TEMP" | tail -1)
+          need_kb=$(( iso_kb * 2 + 6 * 1024 * 1024 ))
+          if [ "$free_kb" -lt "$need_kb" ]; then
+            echo "::warning::only $((free_kb / 1048576)) GiB free for a $((iso_kb / 1048576)) GiB ISO (want about $((need_kb / 1048576)) GiB for round trip plus guest overlay); this cell may hit ENOSPC on a hosted runner. Re-run with runner=karnataka-gpu (#447)."
+          fi
 
       - name: verify ISO artifact round trip
         id: iso-roundtrip
