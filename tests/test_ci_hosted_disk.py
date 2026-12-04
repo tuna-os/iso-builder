@@ -19,3 +19,11 @@ def test_reclaim_runs_after_build_before_roundtrip_and_skips_karnataka():
     step = s[i]
     assert "!= 'karnataka-gpu'" in step['if']
     assert 'RUNNER_TEMP' not in step['run'] and '_temp' not in step['run']
+
+
+def test_free_disk_check_precedes_guest_and_skips_karnataka():
+    s = steps()
+    names = [x.get('name') for x in s]
+    i = names.index('check free disk for the strict guest')
+    assert i < names.index('verify exact retained ISO under current strict harness')
+    assert "!= 'karnataka-gpu'" in s[i]['if']
