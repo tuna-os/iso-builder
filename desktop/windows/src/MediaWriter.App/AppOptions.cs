@@ -9,7 +9,8 @@ namespace TunaOS.MediaWriter.App;
 /// <item><c>--target ID</c>: open on that catalog target (step 2, waiting for the user).</item>
 /// <item><c>tunaos-media-writer://build?target=ID</c>: the same; the MSI's URL protocol passes the link as the argument.</item>
 /// </list>
-/// The rest exist for CI and development:
+/// The rest exist for CI and development, and are ignored when the first argument is a link
+/// (a launch through the URL protocol):
 /// <list type="bullet">
 /// <item><c>--fake-helper PATH</c>: run smoke/fake-helper.ps1 (or any script) instead of the bundled helper.</item>
 /// <item><c>--no-elevate</c>: start the write step without the UAC verb (still through the events file).</item>
@@ -46,6 +47,9 @@ internal sealed record AppOptions
     public static AppOptions Parse(IReadOnlyList<string> args, out string? error)
     {
         error = null;
+
+        // A link launch takes no switches: see LaunchLink.TrustedArguments.
+        args = LaunchLink.TrustedArguments(args);
         string? fake = null;
         string? smoke = null;
         var scenario = "write";

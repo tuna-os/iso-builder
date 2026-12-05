@@ -128,8 +128,17 @@ tunaos-media-writer://build?target=yellowfin%3Agnome%3Alinux%2Famd64
   `tunaos-media-writer://build` with exactly one `target`; an id not shaped
   `base:desktop:os/arch[/variant]` (lower-case `a-z 0-9 . _ -`); an id the
   catalog does not offer; any link while a build or write is running.
-- Cell links add three refusals: more than one `cell` or `digest`; a
-  `digest` without `cell`; a `digest` that is not `sha256:` plus 64 hex digits.
+- Cell links add four refusals: more than one `cell` or `digest`; a
+  `digest` without `cell`; a `digest` that is not `sha256:` plus 64 hex digits;
+  a `cell` that is not an image under `ghcr.io/tuna-os/`.
+- A link is untrusted input. The app shows the catalog's name for the target,
+  so a link must not bring in an image from another publisher. A link cannot
+  name another registry, a local OCI layout directory, or an engine option.
+  The `digest` comes from the same link, so it does not identify the publisher.
+- A link never carries options. On Windows the protocol command substitutes
+  the link into a command line, where a double quote in the link would end
+  the argument; a launch whose first argument is a link therefore ignores
+  every argument after it.
 
 | | Scheme registration | A link while the app runs |
 |---|---|---|

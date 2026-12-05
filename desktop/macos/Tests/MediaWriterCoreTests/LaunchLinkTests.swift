@@ -56,4 +56,35 @@ final class LaunchLinkTests: XCTestCase {
             }
         }
     }
+
+    private let cellLink = "tunaos-media-writer://build?target=yellowfin%3Agnome%3Alinux%2Famd64&cell="
+
+    func testCellInTheTunaOSNamespace() throws {
+        for cell in ["ghcr.io/tuna-os/yellowfin-installer",
+                     "ghcr.io/tuna-os/yellowfin-installer:gnome",
+                     "ghcr.io/tuna-os/installer/yellowfin__gnome:10.2"] {
+            let got = try LaunchLink.cellAndDigest(from: url(cellLink + cell))
+            XCTAssertEqual(got.cell, cell)
+            XCTAssertEqual(got.digest, "")
+        }
+    }
+
+    /// A link picks the image the app fetches under the catalog's name for the
+    /// target. Only the namespace TunaOS CI publishes to is accepted.
+    func testCellOutsideTheTunaOSNamespace() {
+        for cell in ["registry.example/tuna-os/yellowfin-installer:gnome",
+                     "ghcr.io/someone-else/yellowfin-installer:gnome",
+                     "ghcr.io/tuna-os-fork/yellowfin-installer:gnome",
+                     "ghcr.io.example/tuna-os/yellowfin-installer:gnome",
+                     "ghcr.io/Tuna-OS/yellowfin-installer",
+                     "https://ghcr.io/tuna-os/yellowfin-installer",
+                     "/var/tmp/layout",
+                     "layout",
+                     "--layout-name=x",
+                     "-h"] {
+            XCTAssertThrowsError(try LaunchLink.cellAndDigest(from: url(cellLink + cell)), cell) {
+                XCTAssertEqual($0 as? LaunchLink.Failure, .invalidCell, cell)
+            }
+        }
+    }
 }

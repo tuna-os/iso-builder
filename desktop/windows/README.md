@@ -74,7 +74,9 @@ selection: `MediaWriterFlow.OpenTarget`.
 
 ## Test / smoke switches
 
-These exist for CI and development.
+These exist for CI and development. A launch whose first argument is a
+`tunaos-media-writer:` link (the URL protocol) ignores every other argument, so a link
+cannot turn them on (`LaunchLink.TrustedArguments`).
 
 * `--fake-helper smoke\fake-helper.ps1` — use the fake helper (PowerShell) instead of
   the bundled one. `FAKE_HELPER_FAIL=catalog|build|write` makes that step fail.

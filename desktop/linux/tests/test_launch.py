@@ -89,3 +89,48 @@ def test_uri_bad_cell_or_digest(uri):
 def test_uri_empty_cell_is_absent():
     uri = "tunaos-media-writer://build?target=yellowfin%3Agnome%3Alinux%2Famd64&cell="
     assert cell_and_digest(uri) == ("", "")
+
+
+BASE = "tunaos-media-writer://build?target=yellowfin%3Agnome%3Alinux%2Famd64&cell="
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "ghcr.io/tuna-os/yellowfin-installer",
+        "ghcr.io/tuna-os/yellowfin-installer:gnome",
+        "ghcr.io/tuna-os/installer/yellowfin__gnome:10.2",
+        "ghcr.io/tuna-os/yellowfin-installer@sha256:" + "5d" * 32,
+        "ghcr.io/tuna-os/yellowfin-installer:gnome@sha256:" + "5d" * 32,
+    ],
+)
+def test_uri_cell_in_the_tunaos_namespace(cell):
+    assert cell_and_digest(BASE + cell) == (cell, "")
+
+
+# A link picks the image the app fetches under the catalog's name for the
+# target. Only the namespace TunaOS CI publishes to is accepted.
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "registry.example/tuna-os/yellowfin-installer:gnome",  # another registry
+        "ghcr.io/someone-else/yellowfin-installer:gnome",  # another owner
+        "ghcr.io/tuna-os-fork/yellowfin-installer:gnome",
+        "ghcr.io.example/tuna-os/yellowfin-installer:gnome",
+        "ghcr.io/tuna-os/../someone-else/yellowfin-installer",
+        "ghcr.io/tuna-os/",
+        "GHCR.IO/tuna-os/yellowfin-installer",
+        "ghcr.io/Tuna-OS/yellowfin-installer",
+        "https://ghcr.io/tuna-os/yellowfin-installer",
+        "oci:ghcr.io/tuna-os/yellowfin-installer",
+        "/var/tmp/layout",  # a local OCI layout directory
+        "./layout",
+        "layout",
+        "--layout-name=x",  # an option of the fetch engine
+        "-h",
+        "ghcr.io/tuna-os/yellowfin-installer:gnome%0A",
+    ],
+)
+def test_uri_cell_outside_the_tunaos_namespace(cell):
+    with pytest.raises(LinkError):
+        cell_and_digest(BASE + cell)
