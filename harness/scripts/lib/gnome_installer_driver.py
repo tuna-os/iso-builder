@@ -254,15 +254,30 @@ def welcome_action(screen):
         # gurnard:pantheon: "internal" read as "intemal".
         tails = {text for text, _ in screen.rows
                  if SequenceMatcher(None, normal(text)[-21:], 'to your internal disk').ratio() >= .85}
-        if len(tails) != 1:
-            raise
-        tail = screen.box(tails.pop())
-        # albacore:gnome (run 43659311773): the row's leading icon glyph is read
-        # as "~" and "Installs" is lost, so the row starts at the icon, 20-32px
-        # left of the action label.
-        if not (-32 <= tail[0] - action[0] <= -20 or -8 <= tail[0] - action[0] <= 24
-                or 30 <= tail[0] - action[0] <= 70):
-            raise
+        if len(tails) == 1:
+            tail = screen.box(tails.pop())
+            # albacore:gnome (run 43659311773): the row's leading icon glyph is
+            # read as "~" and "Installs" is lost, so the row starts at the icon,
+            # 20-32px left of the action label.
+            if not (-32 <= tail[0] - action[0] <= -20 or -8 <= tail[0] - action[0] <= 24
+                    or 30 <= tail[0] - action[0] <= 70):
+                raise
+        else:
+            # marlin:pantheon (iso-builder run 47536172946, both legs): only
+            # "internal cis." was read, starting under "internal" (71px right
+            # of the action label), so no tail above matches. Anchor on the row
+            # itself instead: exactly one fragment, directly below the action
+            # (2-30px) and inside the action row's span, holding a word read as
+            # "internal". A fragment anywhere else still refuses, and the
+            # geometry checks below still apply.
+            anchored = [box for text, box in screen.rows
+                        if 2 <= box[1]-action[3] <= 30
+                        and action[0]-8 <= box[0] <= action[0]+200
+                        and any(SequenceMatcher(None, word, 'internal').ratio() >= .8
+                                for word in normal(text).split())]
+            if len(anchored) != 1:
+                raise
+            tail = anchored[0]
         description = (action[0], tail[1], tail[2], tail[3])
     power = screen.box('Power Off')
     # A full-size heading and ordered, aligned action rows establish this

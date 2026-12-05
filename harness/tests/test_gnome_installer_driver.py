@@ -2084,3 +2084,44 @@ def test_pantheon_real_progress_and_done_frames_are_recognised(frame, state):
         assert screen.completion_markers[0] == 'Gurnard is installed' and screen.completion_markers[2] == 'Restart now'
     else:
         assert screen.progress_markers[1] == 'Do not power off the computer.'
+
+
+def pantheon_welcome_misread():
+    """marlin:pantheon, iso-builder run 47536172946 (both legs): OCR read the
+    action as "Install Martin" and the grey subtitle only as "internal cis."."""
+    data = json.loads((ROOT/'tests/fixtures/gnome-installer/run47536172946-pantheon-welcome.json').read_text())
+    screen = object.__new__(driver.Screen)
+    screen.width, screen.height = data['width'], data['height']
+    screen.rows = [(text, tuple(box)) for text, box in data['rows']]
+    screen.lines = [row[0] for row in screen.rows]
+    screen.path = Path('known-pre-input-welcome.png')
+    return screen, data
+
+
+def test_a_subtitle_read_as_internal_cis_anchors_on_the_row_below_the_action(monkeypatch):
+    screen, data = pantheon_welcome_misread()
+    assert ('internal cis.', (466, 399, 523, 407)) in screen.rows
+    monkeypatch.setattr(driver.subprocess, 'run',
+                        lambda command, **options: type('Result', (), {'stdout': data['cropTsv']})())
+    assert driver.welcome_action(screen) == 'Install Marlin'
+
+
+@pytest.mark.parametrize('bad', ['too-low', 'outside-the-row', 'not-internal', 'two-fragments', 'no-fragment'])
+def test_the_anchored_subtitle_still_refuses_anything_but_one_row_under_the_action(monkeypatch, bad):
+    screen, data = pantheon_welcome_misread()
+    monkeypatch.setattr(driver.subprocess, 'run',
+                        lambda command, **options: type('Result', (), {'stdout': data['cropTsv']})())
+    rows = [row for row in screen.rows if row[0] != 'internal cis.']
+    fragment = next(box for text, box in screen.rows if text == 'internal cis.')
+    if bad == 'too-low':
+        rows.append(('internal cis.', (fragment[0], fragment[1]+40, fragment[2], fragment[3]+40)))
+    elif bad == 'outside-the-row':
+        rows.append(('internal cis.', (fragment[0]+300, fragment[1], fragment[2]+300, fragment[3])))
+    elif bad == 'not-internal':
+        rows.append(('external cis.', fragment))
+    elif bad == 'two-fragments':
+        rows += [('internal cis.', fragment), ('internal disk', (fragment[0]+60, fragment[1], fragment[2]+60, fragment[3]))]
+    screen.rows = rows
+    screen.lines = [row[0] for row in screen.rows]
+    with pytest.raises(driver.Unverified, match='Installs to your internal disk'):
+        driver.welcome_action(screen)
