@@ -2125,3 +2125,34 @@ def test_the_anchored_subtitle_still_refuses_anything_but_one_row_under_the_acti
     screen.lines = [row[0] for row in screen.rows]
     with pytest.raises(driver.Unverified, match='Installs to your internal disk'):
         driver.welcome_action(screen)
+
+
+def marlin_pantheon_summary_cards():
+    """iso-builder run 47553136789, plain leg, frame 04: the summary page was
+    right (/dev/vda (64 GiB), XFS, No encryption, ghcr.io/tuna-os/marlin:pantheon)
+    and the target subtitle was read as "Idevivda (64 GiB)"."""
+    return {
+        'Target disk': [('Target disk', (12, 19, 200, 58)), ('Idevivda (64 GiB)', (12, 69, 258, 99))],
+        'Filesystem': [('Filesystem', (14, 19, 192, 58)), ('XFS', (15, 72, 68, 96))],
+        'Encryption': [('Encryption', (14, 19, 193, 58)), ('No encryption', (14, 72, 211, 102))],
+        'Image': [('Image', (14, 20, 115, 58)), ('ghcr.io/tuna-os/marlin:pantheon', (13, 72, 468, 102))],
+    }
+
+
+def test_a_target_whose_slashes_were_misread_still_verifies():
+    driver.verify_summary_cards(marlin_pantheon_summary_cards(), 'plain', 'ghcr.io/tuna-os/marlin:pantheon')
+
+
+@pytest.mark.parametrize('read', ['Idevivdb (64 GiB)', 'Idevivda (32 GiB)', 'devvda (64 GiB)',
+                                  'Xdevivda (64 GiB)', 'Idevivda (64 GiB) '.strip() + 'x'])
+def test_only_the_slash_positions_relax_on_the_target(read):
+    cards = marlin_pantheon_summary_cards()
+    cards['Target disk'][1] = (read, cards['Target disk'][1][1])
+    with pytest.raises(driver.Unverified, match='does not exactly match'):
+        driver.verify_summary_cards(cards, 'plain', 'ghcr.io/tuna-os/marlin:pantheon')
+
+
+def test_a_slash_misread_does_not_relax_the_encryption_choice():
+    cards = marlin_pantheon_summary_cards()
+    with pytest.raises(driver.Unverified, match='does not exactly match'):
+        driver.verify_summary_cards(cards, 'luks', 'ghcr.io/tuna-os/marlin:pantheon')
