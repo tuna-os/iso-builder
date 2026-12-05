@@ -57,6 +57,7 @@
   { "ref": "skipjack:kde", "slug": "skipjack-kde", "base": "CentOS Stream 10", "platform": "linux/amd64", "qualify": true },
   { "ref": "albacore:kde", "slug": "albacore-kde", "base": "AlmaLinux 10", "platform": "linux/amd64", "qualify": true },
   { "ref": "marlin:kde", "slug": "marlin-kde", "base": "Arch Linux", "platform": "linux/amd64", "qualify": true },
+  { "ref": "marlin:pantheon", "slug": "marlin-pantheon", "base": "Arch Linux", "platform": "linux/amd64", "qualify": true },
   { "ref": "sailfin:kde", "slug": "sailfin-kde", "base": "openSUSE Tumbleweed", "platform": "linux/amd64", "qualify": true },
   { "ref": "flounder:kde", "slug": "flounder-kde", "base": "Debian 13 Trixie", "platform": "linux/amd64", "qualify": true },
   { "ref": "flounder-sid:kde", "slug": "flounder-sid-kde", "base": "Debian Sid", "platform": "linux/amd64", "qualify": true },
