@@ -1413,8 +1413,27 @@ jobs:
             echo "just was never installed in this job; nothing was created"
           fi
 
+  worker-test:
+    # Relay logic (worker/cors-shim.js) ships to relay.tunaos.org from the
+    # deploy job; run its unit tests first. Not gated on `changes`: ~1s of
+    # node --test, and deploy must never depend on a skipped job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+
+      - name: relay unit tests (worker/cors-shim.test.js)
+        working-directory: worker
+        run: npm test
+
   deploy:
-    needs: [e2e, wasm]
+    needs: [e2e, wasm, worker-test]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
