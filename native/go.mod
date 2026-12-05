@@ -6,7 +6,7 @@ require (
 	fyne.io/fyne/v2 v2.8.3
 	github.com/tuna-os/iso-builder/safedrives v0.0.0
 	github.com/tuna-os/tacklebox v0.2.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/net v0.63.0
 )
 
