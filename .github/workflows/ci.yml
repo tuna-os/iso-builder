@@ -218,6 +218,14 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends just erofs-utils
       - run: python -m pip install pytest PyYAML
       - run: python -m pytest -q tests
+      # The strict harness (harness/, moved from tunaOS 371bd482) and the tunaOS
+      # tests that cover it. DESELECTED.txt names the ones that check tunaOS
+      # repository files rather than harness behaviour.
+      - name: harness tests
+        working-directory: harness
+        run: |
+          mapfile -t deselect < <(sed 's/^/--deselect=/' DESELECTED.txt)
+          python -m pytest -q tests "${deselect[@]}"
 
   native-linux:
     # See native-windows: same rationale for dispatch (55 runs/week x 5.7 min).
@@ -979,33 +987,12 @@ jobs:
         # without progress. Playwright then reports the stalled stage.
         run: just full-build
 
-      # Pinned to a commit SHA, not the default branch (iso-builder#117):
-      # scripts/iso-e2e.sh from this checkout is sudo-executed a few steps
-      # down, in the same job that later loads the R2 upload secrets — an
-      # unpinned clone would run whatever landed on tunaOS's default branch
-      # most recently, with root and (later in the job) those credentials in
-      # scope. actions/checkout (rather than a raw --depth=1 clone) is used
-      # so fetching an older SHA is reliable rather than depending on it
-      # still being the branch tip at clone time — same convention the wasm
-      # job above uses to pin tacklebox. Bump deliberately through review.
-      - name: checkout tunaOS test scripts (pinned)
-        if: github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true'
-        uses: actions/checkout@v7.0.1
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-          repository: tuna-os/tunaOS
-          ref: 371bd482959a3a192f190b23e1a25aef2c717648
-          path: tunaos-e2e
-      - name: checkout current tunaOS strict harness (pinned)
-        if: github.event.inputs.strict_roundtrip_test == 'true'
-        uses: actions/checkout@v7.0.1
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-          repository: tuna-os/tunaOS
-          ref: 371bd482959a3a192f190b23e1a25aef2c717648
-          path: tunaos-e2e-current
+      # The strict harness (scripts/iso-e2e.sh and its drivers) lives in this
+      # repository under harness/, moved from tunaOS 371bd482 (tunaOS#5078):
+      # that commit is on no tunaOS branch, and this repo is its only consumer.
+      # It runs at this job's own commit, so it is reviewed with every change
+      # and needs no cross-repository checkout (iso-builder#117 still holds:
+      # nothing sudo-executed here comes from another repository's tip).
 
       - name: verify guest under QEMU (${{ matrix.edition.slug }})
         if: github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true'
