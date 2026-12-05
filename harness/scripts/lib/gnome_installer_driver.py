@@ -1049,6 +1049,16 @@ def image_ref_from_environment(environment):
 TARGET_DISK = '/dev/vda (64 GiB)'
 
 
+def _slash_misread(value):
+    """value, with each '/' allowed to be read as a glyph OCR confuses with it.
+
+    marlin:pantheon (iso-builder run 47553136789): the target subtitle
+    "/dev/vda (64 GiB)" was read as "Idevivda (64 GiB)". Only the slash
+    positions relax; every other character must match, so another disk or
+    size still refuses."""
+    return re.compile(''.join('[/Iil|1]' if ch == '/' else re.escape(ch) for ch in value))
+
+
 def verify_summary_cards(cards, mode, source_ref, target_disk=TARGET_DISK):
     """Exactly associate every destructive choice with the bound media source."""
     if (mode not in ('plain', 'luks')
@@ -1066,8 +1076,10 @@ def verify_summary_cards(cards, mode, source_ref, target_disk=TARGET_DISK):
         title, subtitle = rows
         # Pantheon's font draws "rn" so close together that OCR reads "m"
         # (run 43605675939: "gumard:pantheon" for "gurnard:pantheon").
+        read = ' '.join(subtitle[0].split())
         if (' '.join(title[0].split()) != label
-                or ' '.join(subtitle[0].split()) not in (value, value.replace('rn', 'm'))):
+                or (read not in (value, value.replace('rn', 'm'))
+                    and not _slash_misread(value).fullmatch(read))):
             raise Unverified('summary card does not exactly match the intended target or encryption')
         a, b = title[1], subtitle[1]
         if not (all(len(box) == 4 and 0 <= box[0] < box[2] <= 1680
