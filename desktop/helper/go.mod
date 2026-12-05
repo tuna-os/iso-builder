@@ -1,6 +1,6 @@
 module github.com/tuna-os/iso-builder/desktop/helper
 
-go 1.27.0
+go 1.27.4
 
 // The tacklebox pin MUST equal native/go.mod's (TestTackleboxPinMatchesNative).
 // The engine shipped beside the helper is built from this exact pin by
