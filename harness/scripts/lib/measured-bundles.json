@@ -1,0 +1,52 @@
+{
+  "kde": [
+    {
+      "digest": "sha256:cf6fecdff60189fec586abeefc8f83741068290d2223f215f91f4d7d9e8d2ff3",
+      "evidence": "layout-fix bundle; every page walked on both legs (grouper-kde, iso-builder run 43474687960)"
+    },
+    {
+      "digest": "sha256:63d65eb8e758a7625d711004d3043110dac4757b847a57b5166718c8827b2322",
+      "evidence": "bootc-installer#397, the account password is set; no page changed (yellowfin-kde, iso-builder run 43569429086)"
+    },
+    {
+      "digest": "sha256:393513f6ce1008c0ad4453ed631bed8376f78b0a540d2093c78af0d5d05c184d",
+      "evidence": "release v2026.11.14-fa05a98f, fisherman pin bump (bootc-installer#401); plain leg walked (flounder-kde, iso-builder run 43593732151)"
+    },
+    {
+      "digest": "sha256:4c76e9ca635c52693ee432fffb17573fe05dd5bf7f136761c2749b6a57788a16",
+      "evidence": "overlays rebuilt 2026-11-14 (installer release v2026.11.14-ca11a021 era), same pages; every page walked on both legs (marlin-kde, iso-builder run 43668252683)"
+    },
+    {
+      "digest": "sha256:ac048f1a004e04b6f97db92853cd2fe52c5c6bbe07644bba8624449484cfd5e4",
+      "evidence": "every page walked on both legs (/tmp/bk/luks-verify-bonito-kde/walkthrough-plain/walkthrough-kde.json, /tmp/bk/luks-verify-bonito-kde/walkthrough-luks/walkthrough-kde.json)"
+    }
+  ],
+  "cosmic": [
+    {
+      "digest": "sha256:4170e55bcf2ae01ec21ffd2c17a52228e4ffc779f6a4802a498fb3c78a06aa99",
+      "evidence": "newer bundle; every page walked and the install completed (marlin-cosmic luks, iso-builder run 43459843470; grouper-cosmic plain, run 43459848328)"
+    },
+    {
+      "digest": "sha256:2657f7ba97947edc1cbeeebb240a37c35e0bfc1a3b5945a31676954c0abed4ab",
+      "evidence": "overlays rebuilt 2026-11-15, same pages; both legs walked to the done page (sailfin-cosmic, iso-builder run 43679015336)"
+    }
+  ],
+  "niri": [
+    {
+      "digest": "sha256:2cee5784f84cbabf5c485a37fc5e7ffd12bb99218af298082989caf64b1e91c1",
+      "evidence": "the bundle the 9-page driver was written against; Welcome through Account observed on both legs (marlin-niri, iso-builder run 43638088172)"
+    },
+    {
+      "digest": "sha256:2c2ead817afe45a81dab766fb8f2cd7b6aca1175ab1f195fc7bbfc5696490a05",
+      "evidence": "every page walked on both legs (/tmp/t20/luks-verify-marlin-niri/walkthrough-plain/walkthrough-niri.json, /tmp/t20/luks-verify-marlin-niri/walkthrough-luks/walkthrough-niri.json)"
+    },
+    {
+      "digest": "sha256:cb947f1c02aaa624b207af488d099d85b1f758d23ac032cf4311d1dd1e0c4943",
+      "evidence": "every page walked on both legs (/tmp/t68/luks-verify-bonito-niri/walkthrough-plain/walkthrough-niri.json, /tmp/t68/luks-verify-bonito-niri/walkthrough-luks/walkthrough-niri.json)"
+    },
+    {
+      "digest": "sha256:24b60f19d58b62000754e2a28be0134dab4e3bfd3cc9e6c719f77b78fa67ee39",
+      "evidence": "every page walked on both legs (/tmp/n4-yellowfin-niri/luks-verify-yellowfin-niri/walkthrough-plain/walkthrough-niri.json, /tmp/n4-yellowfin-niri/luks-verify-yellowfin-niri/walkthrough-luks/walkthrough-niri.json)"
+    }
+  ]
+}

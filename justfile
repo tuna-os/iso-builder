@@ -43,6 +43,14 @@ ci-reap-stale:
 test:
     python3 -m pytest -q tests
 
+# The strict harness's own tests (harness/README.md).
+test-harness:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd harness
+    mapfile -t deselect < <(sed 's/^/--deselect=/' DESELECTED.txt)
+    python3 -m pytest -q tests "${deselect[@]}"
+
 # Node unit tests that run offline (builder config, guided catalog, relay shim).
 test-node:
     node --test tests/*.test.cjs worker/*.test.js
@@ -206,7 +214,7 @@ full-build:
     fi
 
 # Install the built ISO under QEMU with LUKS and verify the installed system
-# reboots (tunaOS scripts/iso-e2e.sh from the pinned tunaos-e2e checkout).
+# reboots (harness/scripts/iso-e2e.sh, the in-repo strict harness; harness/README.md).
 # Env: SLUG, QUALIFY, TBOX_E2E_IMAGE.
 # Install and boot the built ISO under QEMU (LUKS or strict GUI).
 full-guest-verify:
@@ -249,12 +257,12 @@ full-guest-verify:
     # environment; the VAR=val prefix carries the image ref to the harness.
     if [ "${QUALIFY}" = "true" ]; then
       echo "Running published-medium boot verification..."
-      sudo env -u TBOX_E2E_IMAGE "${GITHUB_WORKSPACE}/tunaos-e2e/scripts/iso-e2e.sh" "$ISO" --published \
+      sudo env -u TBOX_E2E_IMAGE "${GITHUB_WORKSPACE}/harness/scripts/iso-e2e.sh" "$ISO" --published \
         --output "luks-verify-${SLUG}" \
         --timeout 900
     else
       echo "Running LUKS installation and reboot verification..."
-      sudo TBOX_E2E_IMAGE="$TBOX_E2E_IMAGE" "${GITHUB_WORKSPACE}/tunaos-e2e/scripts/iso-e2e.sh" "$ISO" --luks \
+      sudo TBOX_E2E_IMAGE="$TBOX_E2E_IMAGE" "${GITHUB_WORKSPACE}/harness/scripts/iso-e2e.sh" "$ISO" --luks \
         --output "luks-verify-${SLUG}" \
         --timeout 900
     fi
@@ -355,7 +363,7 @@ full-strict-inputs:
       --measurements "e2e/test-results/build-measurements-qual-evidence-${SLUG}-s1.json" \
       --browser-evidence "e2e/test-results/qual-evidence-${SLUG}-s1.json" \
       --manifest "$RUNNER_TEMP/iso-roundtrip/manifest.json" \
-      --payload-extractor "$GITHUB_WORKSPACE/tunaos-e2e-current/scripts/extract-iso-payloads.py" \
+      --payload-extractor "$GITHUB_WORKSPACE/harness/scripts/extract-iso-payloads.py" \
       --repository "$REPOSITORY" --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" \
       --source-sha "$SOURCE_SHA" --artifact-id "$ARTIFACT_ID" --artifact-name "$ARTIFACT_NAME" \
       --variant "$variant" --flavor "$flavor" --slug "$SLUG" --platform "$PLATFORM" \
@@ -422,7 +430,7 @@ full-guest-verify-strict:
       fi
       STRICT_INSTALL_MODE="$STRICT_INSTALL_MODE" DIAGNOSTIC_UNQUALIFIED="$DIAGNOSTIC_UNQUALIFIED" \
         python3 scripts/browser-strict-diagnostic.py \
-        --harness-root "$GITHUB_WORKSPACE/tunaos-e2e-current" \
+        --harness-root "$GITHUB_WORKSPACE/harness" \
         --iso "$ISO" --binding "e2e/test-results/same-byte-guest-test-binding-${SLUG}.json" \
         --output "$OUT"
     else
@@ -444,7 +452,7 @@ full-guest-verify-strict:
       TUNAOS_QUAL_BROWSER_VERSION="$TUNAOS_QUAL_BROWSER_VERSION" \
       TUNAOS_QUAL_BROWSER_MEMORY_GIB="$TUNAOS_QUAL_BROWSER_MEMORY_GIB" \
       TUNAOS_QUAL_BROWSER_FREE_DISK_GIB="$TUNAOS_QUAL_BROWSER_FREE_DISK_GIB" \
-      "$GITHUB_WORKSPACE/tunaos-e2e-current/scripts/iso-e2e.sh" "$ISO" --strict-offline-gui="$HARNESS_MODES" \
+      "$GITHUB_WORKSPACE/harness/scripts/iso-e2e.sh" "$ISO" --strict-offline-gui="$HARNESS_MODES" \
       --output "$OUT" --timeout 900
     fi
     if [ "$STRICT_INSTALL_MODE" = "both" ]; then
@@ -471,8 +479,7 @@ full-qualification-receipt:
     python3 scripts/build-qualification-receipt.py \
       --harness-output "luks-verify-${SLUG}" \
       --binding "e2e/test-results/same-byte-guest-test-binding-${SLUG}.json" \
-      --workflow .github/workflows/ci.yml \
-      --harness-checkout "$GITHUB_WORKSPACE/tunaos-e2e-current" \
+      --harness-checkout "$GITHUB_WORKSPACE" \
       --slug "$SLUG" \
       --install-mode "$STRICT_INSTALL_MODE" --diagnostic-unqualified "$DIAGNOSTIC_UNQUALIFIED" \
       --out "$RUNNER_TEMP/qualification-receipt/receipt.json"
@@ -518,10 +525,10 @@ full-qualification-receipt-verify:
 # (`gh run download <run> -n full-<slug>-diag`), check out the harness at the
 # pin ci.yml names, then: just strict-replay <dir> [--text-only] [--expect progress]
 # Needs tesseract-ocr and imagemagick unless --text-only. Env: HARNESS_ROOT
-# (default tunaos-e2e-current).
+# (default harness, the in-repo strict harness).
 # Replay recorded strict walkthrough frames through the current harness driver.
 strict-replay DIR *ARGS:
-    python3 scripts/replay-strict-frames.py "{{DIR}}" --harness-root "${HARNESS_ROOT:-tunaos-e2e-current}" {{ARGS}}
+    python3 scripts/replay-strict-frames.py "{{DIR}}" --harness-root "${HARNESS_ROOT:-harness}" {{ARGS}}
 
 # The guest harness runs under sudo, so its output starts root-owned. Label
 # the strict receipt first, then hand the tree back to the runner user so

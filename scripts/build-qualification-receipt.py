@@ -4,9 +4,9 @@
 Inputs: the strict harness output directory (strict-qual-plain.json and
 strict-qual-luks.json, copied verbatim into the receipt), the same-byte guest
 test binding written by prepare-browser-selftest.py (ISO bytes, producer run
-and artifact, media identities, target), the strict harness revision pinned in
-.github/workflows/ci.yml (the one source of truth for it), and this run's
-GITHUB_* identity.
+and artifact, media identities, target), and this run's GITHUB_* identity. The
+strict harness lives in this repository (harness/, moved from tunaOS 371bd482,
+tunaOS#5078), so its revision is the run's own commit: GITHUB_SHA.
 
 Writes canonical receipt.json: json.dumps(sort_keys=True, separators=(",", ":"))
 with no trailing newline, so its sha256 is the receipt digest. The receipt only
@@ -34,8 +34,9 @@ QUALIFICATION = "browser-qualified"
 PRODUCER_REPOSITORY = "tuna-os/iso-builder"
 WORKFLOW_PATH = ".github/workflows/ci.yml"
 MAIN_REF = "refs/heads/main"
-HARNESS_REPOSITORY = "tuna-os/tunaOS"
-HARNESS_CHECKOUT_PATH = "tunaos-e2e-current"
+# The harness ships with the producer (harness/), so it is this repository at
+# the producer commit. Receipts made before the move name tuna-os/tunaOS.
+HARNESS_REPOSITORY = PRODUCER_REPOSITORY
 PLATFORM = "linux/amd64"
 MODES = ("plain", "luks")
 REQUIRED = ("installed_boot", "desktop_contract", "cold_boot", "warm_boot", "media_detached",
@@ -130,24 +131,6 @@ def published_image(variant: str, flavor: str, catalog: dict | None = None) -> s
     return ref
 
 
-def pinned_harness_revision(workflow_text: str) -> str:
-    """The tuna-os/tunaOS ref of the checkout step whose path is the strict harness."""
-    lines = workflow_text.splitlines()
-    hits = [i for i, line in enumerate(lines)
-            if re.fullmatch(rf"\s*path:\s*{re.escape(HARNESS_CHECKOUT_PATH)}\s*", line)]
-    require(len(hits) == 1, f"ci.yml must have exactly one checkout with path: {HARNESS_CHECKOUT_PATH}")
-    start = hits[0]
-    while start > 0 and not re.match(r"\s*- ", lines[start]):
-        start -= 1
-    block = lines[start:hits[0] + 1]
-    repos = [m.group(1) for line in block if (m := re.fullmatch(r"\s*repository:\s*(\S+)\s*", line))]
-    refs = [m.group(1) for line in block if (m := re.fullmatch(r"\s*ref:\s*(\S+)\s*", line))]
-    require(repos == [HARNESS_REPOSITORY], f"the {HARNESS_CHECKOUT_PATH} checkout is not {HARNESS_REPOSITORY}")
-    require(len(refs) == 1 and SHA40.fullmatch(refs[0]) is not None,
-            f"the {HARNESS_CHECKOUT_PATH} checkout ref is not a pinned 40-hex commit")
-    return refs[0]
-
-
 def checkout_revision(checkout: Path) -> str:
     try:
         result = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"],
@@ -212,8 +195,8 @@ def validate_receipt(receipt: dict, catalog: dict | None = None) -> None:
             "producer.isoArtifactName does not bind target, run id and attempt")
     positive_int(producer["isoArtifactId"], "producer.isoArtifactId")
     harness = receipt["harness"]
-    require(harness["repository"] == HARNESS_REPOSITORY and SHA40.fullmatch(harness["revision"]) is not None,
-            "harness must be tuna-os/tunaOS at a 40-hex revision")
+    require(harness["repository"] == HARNESS_REPOSITORY and harness["revision"] == producer["sha"],
+            f"harness must be {HARNESS_REPOSITORY} at the producer commit (harness/ ships with it)")
     inputs = receipt["inputs"]
     require(set(inputs) == {"source", "overlay", "installer", "engine"}, "inputs must name source, overlay, installer, engine")
     for key, value in inputs.items():
@@ -226,7 +209,7 @@ def validate_receipt(receipt: dict, catalog: dict | None = None) -> None:
         validate_mode(mode, modes[mode], target["image"], image_digest)
 
 
-def build_receipt(*, harness_output: Path, binding: dict, workflow_text: str, slug: str,
+def build_receipt(*, harness_output: Path, binding: dict, slug: str,
                   install_mode: str, diagnostic_unqualified: str, environ: dict,
                   qualified_at: str, harness_checkout_revision: str | None = None,
                   catalog: dict | None = None) -> dict:
@@ -245,10 +228,11 @@ def build_receipt(*, harness_output: Path, binding: dict, workflow_text: str, sl
     run_id = positive_decimal(environ.get("GITHUB_RUN_ID"), "GITHUB_RUN_ID")
     attempt = positive_decimal(environ.get("GITHUB_RUN_ATTEMPT"), "GITHUB_RUN_ATTEMPT")
 
-    harness_revision = pinned_harness_revision(workflow_text)
+    # The harness that ran is harness/ in the producer's own checkout.
+    harness_revision = sha
     if harness_checkout_revision is not None:
         require(harness_checkout_revision == harness_revision,
-                f"harness checkout is at {harness_checkout_revision!r}, ci.yml pins {harness_revision}")
+                f"the checkout holding harness/ is at {harness_checkout_revision!r}, GITHUB_SHA is {sha}")
 
     require(binding.get("schema") == "BrowserIsoSameByteGuestTest/v1", "binding schema is not BrowserIsoSameByteGuestTest/v1")
     require(binding.get("qualification") == "not-assessed", "binding is not a non-diagnostic (not-assessed) observation")
@@ -299,8 +283,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--harness-output", required=True, help="strict harness --output directory")
     parser.add_argument("--binding", required=True, help="same-byte-guest-test-binding-<slug>.json")
-    parser.add_argument("--workflow", default=WORKFLOW_PATH, help="ci.yml carrying the pinned harness ref")
-    parser.add_argument("--harness-checkout", help="checked-out harness; its HEAD must equal the pin")
+    parser.add_argument("--harness-checkout", help="checkout holding harness/; its HEAD must equal GITHUB_SHA")
     parser.add_argument("--catalog", default=str(CATALOG_PATH),
                         help="catalog snapshot naming each target's published image")
     parser.add_argument("--slug", required=True)
@@ -309,14 +292,10 @@ def main(argv=None) -> int:
     parser.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     try:
-        try:
-            workflow_text = Path(args.workflow).read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
-            raise ReceiptError(f"cannot read {args.workflow}: {exc}") from exc
         receipt = build_receipt(
             harness_output=Path(args.harness_output),
             binding=json_object(Path(args.binding), "same-byte binding"),
-            workflow_text=workflow_text, slug=args.slug, install_mode=args.install_mode,
+            slug=args.slug, install_mode=args.install_mode,
             diagnostic_unqualified=args.diagnostic_unqualified, environ=dict(os.environ),
             qualified_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             harness_checkout_revision=(checkout_revision(Path(args.harness_checkout))
