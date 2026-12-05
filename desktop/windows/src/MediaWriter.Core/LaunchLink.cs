@@ -36,6 +36,17 @@ public static partial class LaunchLink
     /// <summary>True for a command-line argument that is one of our links (any case).</summary>
     public static bool IsLink(string arg) => arg.StartsWith(Scheme + ":", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The arguments a launch may act on. The URL protocol command is
+    /// <c>"TunaOSMediaWriter.exe" "%1"</c> and Windows puts the link in place of <c>%1</c>
+    /// as it received it. A double quote inside the link ends that argument, and the rest of
+    /// the link arrives as further arguments that the caller chose. Such a launch always
+    /// starts with the link, so a command line whose first argument is a link is that link
+    /// and nothing else. Any other command line (a person or CI typed it) is returned unchanged.
+    /// </summary>
+    public static IReadOnlyList<string> TrustedArguments(IReadOnlyList<string> args) =>
+        args.Count > 0 && IsLink(args[0].TrimStart()) ? [args[0].TrimStart()] : args;
+
     /// <summary>The <c>--target</c> value, checked for the shape of a catalog target id.</summary>
     public static string TargetId(string value) =>
         TargetIdPattern().IsMatch(value) ? value : throw new LaunchLinkException(LinkFailure.InvalidTargetId, value);
@@ -92,7 +103,7 @@ public static partial class LaunchLink
 
         var cell = cells.Count == 1 ? cells[0] : "";
         var digest = digests.Count == 1 ? digests[0] : "";
-        if (cell.Any(char.IsWhiteSpace) || cell.Contains('?') || cell.Contains('#') || cell.Length > 1024)
+        if (cell.Length > 0 && (cell.Length > 1024 || !CellPattern().IsMatch(cell)))
         {
             throw new LaunchLinkException(LinkFailure.InvalidCell, cell);
         }
@@ -120,4 +131,14 @@ public static partial class LaunchLink
     /// <summary>A manifest digest pins the exact image bytes a cell link means.</summary>
     [GeneratedRegex(@"\Asha256:[0-9a-fA-F]{64}\z")]
     private static partial Regex DigestPattern();
+
+    /// <summary>
+    /// A link is untrusted input, and the app shows the catalog's name for the target while it
+    /// fetches the cell. So a link may only name an image in the registry namespace TunaOS CI
+    /// publishes to: never another registry, a local OCI layout directory, or a value the fetch
+    /// engine could read as an option. The digest comes from the same link and proves nothing
+    /// about the publisher.
+    /// </summary>
+    [GeneratedRegex(@"\Aghcr\.io/tuna-os/[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?\z")]
+    private static partial Regex CellPattern();
 }

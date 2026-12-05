@@ -23,6 +23,17 @@ _TARGET_ID = re.compile(r"[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*:[a-z0-9]+(?:
 # A manifest digest pins the exact image bytes the link means.
 _DIGEST = re.compile(r"sha256:[0-9a-fA-F]{64}")
 
+# A link is untrusted input, and the app shows the catalog's name for the
+# target while it fetches the cell. So a link may only name an image in the
+# registry namespace TunaOS CI publishes to: never another registry, a local
+# OCI layout directory, or a value the fetch engine could read as an option.
+# The digest comes from the same link and proves nothing about the publisher.
+_NAME = r"[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*"
+_CELL = re.compile(
+    rf"ghcr\.io/tuna-os/{_NAME}(?:/{_NAME})*"
+    r"(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?"
+)
+
 class LinkError(ValueError):
     """The argument is not a link or target id this app understands."""
 
@@ -60,8 +71,8 @@ def cell_and_digest(uri: str) -> tuple[str, str]:
         raise LinkError(f"{uri!r}: at most one cell= and one digest=")
     cell = cells[0] if cells else ""
     digest = digests[0] if digests else ""
-    if cell and (len(cell) > 1024 or any(c.isspace() or c in "?#" for c in cell)):
-        raise LinkError(f"{cell!r} is not a cell reference")
+    if cell and (len(cell) > 1024 or not _CELL.fullmatch(cell)):
+        raise LinkError(f"{cell!r} is not a TunaOS installer image (ghcr.io/tuna-os/...)")
     if digest and not _DIGEST.fullmatch(digest):
         raise LinkError(f"{digest!r} is not a manifest digest (sha256:...)")
     if digest and not cell:

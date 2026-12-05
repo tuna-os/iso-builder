@@ -26,6 +26,14 @@ public enum LaunchLink {
     private static let targetPattern = try! NSRegularExpression(
         pattern: #"\A[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*:[a-z0-9]+(/[a-z0-9._-]+)+\z"#)
 
+    /// A link is untrusted input, and the app shows the catalog's name for the
+    /// target while it fetches the cell. So a link may only name an image in the
+    /// registry namespace TunaOS CI publishes to: never another registry, a local
+    /// OCI layout directory, or a value the fetch engine could read as an option.
+    /// The digest comes from the same link and proves nothing about the publisher.
+    private static let cellPattern = try! NSRegularExpression(
+        pattern: #"\Aghcr\.io/tuna-os/[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?\z"#)
+
     /// The `--target` value, checked for the shape of a catalog target id.
     public static func targetID(_ value: String) throws -> String {
         let range = NSRange(value.startIndex..., in: value)
@@ -62,8 +70,11 @@ public enum LaunchLink {
         let digests = (parts.queryItems ?? []).filter { $0.name == "digest" }.compactMap(\.value)
         guard cells.count <= 1, digests.count <= 1 else { throw Failure.invalidCell }
         let cell = cells.first ?? "", digest = digests.first ?? ""
-        if cell.contains(where: \.isWhitespace) || cell.contains("?") || cell.contains("#") || cell.count > 1024 {
-            throw Failure.invalidCell
+        if !cell.isEmpty {
+            let range = NSRange(cell.startIndex..., in: cell)
+            guard cell.count <= 1024, cellPattern.firstMatch(in: cell, range: range) != nil else {
+                throw Failure.invalidCell
+            }
         }
         if !digest.isEmpty {
             guard digest.hasPrefix("sha256:"),
