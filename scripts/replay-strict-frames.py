@@ -19,7 +19,7 @@ driver reads these frames the way the recorded run did (or the way you now
 expect)", never "the install works". Password-entry captures are private by
 design (never retained), so a LUKS replay stops at the first one and says so.
 
-  replay-strict-frames.py DIR [--harness-root tunaos-e2e-current]
+  replay-strict-frames.py DIR [--harness-root harness]
                               [--text-only] [--expect same|progress] [--json OUT]
 
 DIR is a `walkthrough-<mode>` directory or any parent (an unzipped diag artifact).
@@ -111,7 +111,7 @@ def replay_frames(driver, frames_dir: Path, evidence):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('path', type=Path)
-    parser.add_argument('--harness-root', type=Path, default=Path('tunaos-e2e-current'))
+    parser.add_argument('--harness-root', type=Path, default=Path('harness'))
     parser.add_argument('--text-only', action='store_true')
     parser.add_argument('--expect', choices=('same', 'progress'), default='same')
     parser.add_argument('--json', type=Path)

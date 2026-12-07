@@ -21,3 +21,8 @@ app/public/wasm_exec.js
 # Generated at deploy time by scripts/generate-downloads.py (prebuilt ISO and
 # Media Writer links for the one-click download view).
 app/public/downloads.json
+
+# Python bytecode. Python can run a .pyc in place of its source, and a review
+# cannot read a binary diff, so git tracks none. A local test run writes these.
+__pycache__/
+*.py[cod]

@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "kind": "guided-image-catalog",
   "catalogId": "stock",
-  "generatedAt": "2026-11-21T00:01:24Z",
-  "snapshotDigest": "sha256:92dfebb2630b0466bd9961a9919790a59da839d5724de1d351d88665fc220286",
+  "generatedAt": "2026-12-05T15:13:56Z",
+  "snapshotDigest": "sha256:8495f22690703c8e02340e50a655d0ed8fc82c37962aab4bf272e50fd0dd9860",
   "leaves": [
     {
       "id": "albacore:base-hwe:linux/amd64",
@@ -3531,6 +3531,31 @@
       "notices": []
     },
     {
+      "id": "marlin:pantheon:linux/amd64",
+      "source": {
+        "kind": "target",
+        "targetKey": "marlin:pantheon:linux/amd64"
+      },
+      "facets": {
+        "base": [
+          "marlin"
+        ],
+        "desktop": [
+          "pantheon"
+        ],
+        "hardware": [
+          "generic"
+        ],
+        "platform": [
+          "linux/amd64"
+        ],
+        "edition": [
+          "standard"
+        ]
+      },
+      "notices": []
+    },
+    {
       "id": "marlin:tuna:linux/amd64",
       "source": {
         "kind": "target",
@@ -4914,6 +4939,81 @@
       "facets": {
         "base": [
           "wahoo"
+        ],
+        "desktop": [
+          "tuna"
+        ],
+        "hardware": [
+          "generic"
+        ],
+        "platform": [
+          "linux/amd64"
+        ],
+        "edition": [
+          "standard"
+        ]
+      },
+      "notices": []
+    },
+    {
+      "id": "wolffish:base:linux/amd64",
+      "source": {
+        "kind": "target",
+        "targetKey": "wolffish:base:linux/amd64"
+      },
+      "facets": {
+        "base": [
+          "wolffish"
+        ],
+        "desktop": [
+          "none"
+        ],
+        "hardware": [
+          "generic"
+        ],
+        "platform": [
+          "linux/amd64"
+        ],
+        "edition": [
+          "standard"
+        ]
+      },
+      "notices": []
+    },
+    {
+      "id": "wolffish:gnome:linux/amd64",
+      "source": {
+        "kind": "target",
+        "targetKey": "wolffish:gnome:linux/amd64"
+      },
+      "facets": {
+        "base": [
+          "wolffish"
+        ],
+        "desktop": [
+          "gnome"
+        ],
+        "hardware": [
+          "generic"
+        ],
+        "platform": [
+          "linux/amd64"
+        ],
+        "edition": [
+          "standard"
+        ]
+      },
+      "notices": []
+    },
+    {
+      "id": "wolffish:tuna:linux/amd64",
+      "source": {
+        "kind": "target",
+        "targetKey": "wolffish:tuna:linux/amd64"
+      },
+      "facets": {
+        "base": [
+          "wolffish"
         ],
         "desktop": [
           "tuna"

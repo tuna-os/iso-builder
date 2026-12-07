@@ -1,0 +1,111 @@
+{
+ "runId": 47536172946,
+ "sourceHead": "dc9932be951d3a8f6ddd9ea936135874dda488fa",
+ "installerDigest": "sha256:ff28c254d0f0c3fc303cdcd2d7cae1632a55e6f92f1f887c4c6f00559d82417b",
+ "frameSha256": "c812f08205e92e471bac88c712cefab3ac95824dd5636389fbf4dd563e8ba14a",
+ "safety": "pre-input welcome only; no clicks or submitted credentials",
+ "width": 1280,
+ "height": 800,
+ "rows": [
+  [
+   "Sat, Dee",
+   [
+    584,
+    10,
+    627,
+    19
+   ]
+  ],
+  [
+   "16:24",
+   [
+    663,
+    10,
+    695,
+    19
+   ]
+  ],
+  [
+   "an",
+   [
+    1138,
+    10,
+    1158,
+    20
+   ]
+  ],
+  [
+   "a",
+   [
+    1221,
+    9,
+    1231,
+    20
+   ]
+  ],
+  [
+   "Applications",
+   [
+    30,
+    10,
+    100,
+    22
+   ]
+  ],
+  [
+   "Welcome to Marlin",
+   [
+    539,
+    321,
+    739,
+    338
+   ]
+  ],
+  [
+   "Install Martin",
+   [
+    395,
+    381,
+    465,
+    391
+   ]
+  ],
+  [
+   "\u00ae",
+   [
+    366,
+    387,
+    382,
+    403
+   ]
+  ],
+  [
+   "internal cis.",
+   [
+    466,
+    399,
+    523,
+    407
+   ]
+  ],
+  [
+   "\u00a9 Power off",
+   [
+    368,
+    443,
+    451,
+    456
+   ]
+  ],
+  [
+   "Press Super+Ait-S to enable the sereen reader",
+   [
+    531,
+    511,
+    748,
+    521
+   ]
+  ]
+ ],
+ "cropTsv": "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n1\t1\t0\t0\t0\t0\t0\t0\t258\t66\t-1\t\n2\t1\t1\t0\t0\t0\t23\t20\t212\t29\t-1\t\n3\t1\t1\t1\t0\t0\t23\t20\t212\t29\t-1\t\n4\t1\t1\t1\t1\t0\t23\t20\t212\t29\t-1\t\n5\t1\t1\t1\t1\t1\t23\t21\t95\t28\t96.545883\tInstall\n5\t1\t1\t1\t1\t2\t132\t20\t103\t29\t93.467171\tMarlin\n"
+}

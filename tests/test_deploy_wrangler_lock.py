@@ -52,3 +52,20 @@ def test_every_locked_package_has_a_registry_digest(directory):
 def test_app_and_relay_deploy_with_the_same_wrangler():
     versions = {manifest(directory)['devDependencies']['wrangler'] for directory in DEPLOY_DIRS}
     assert len(versions) == 1, f'app and worker name different wrangler versions: {sorted(versions)}'
+
+
+def test_deploy_job_installs_wrangler_from_the_lockfiles_only():
+    import yaml
+    steps = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['deploy']['steps']
+    installs = [step for step in steps if 'npm ci' in step.get('run', '')]
+    assert len(installs) == 1
+    for directory in DEPLOY_DIRS:
+        assert f'npm ci --prefix {directory}\n' in installs[0]['run']
+    assert 'env' not in installs[0], 'the install step must hold no secret'
+    deploys = [step for step in steps if 'wrangler' in step.get('run', '') and step is not installs[0]]
+    assert sorted(step['working-directory'] for step in deploys) == sorted(DEPLOY_DIRS)
+    for step in deploys:
+        assert step['run'].strip() == 'npx --no-install wrangler deploy'
+    for step in steps:
+        assert 'wrangler-action' not in step.get('uses', ''), 'wrangler-action installs wrangler from the registry at deploy time'
+        assert 'npm i ' not in step.get('run', '') and 'npm install' not in step.get('run', '')
