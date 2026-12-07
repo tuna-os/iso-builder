@@ -1,0 +1,67 @@
+name: govulncheck
+
+# Fails when a Go module of this repository can reach a known vulnerability,
+# in the Go release that its go.mod names or in a module that it requires
+# (#657). The weekly run is the part that matters: a new advisory makes an
+# unchanged tree vulnerable without a commit.
+
+on:
+  pull_request:
+    paths:
+      - "**/go.mod"
+      - "**/go.sum"
+      - "**.go"
+      - .github/workflows/govulncheck.yml
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: govulncheck-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  govulncheck:
+    name: govulncheck (${{ matrix.module }}, ${{ matrix.goos }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { module: desktop/helper, goos: linux }
+          - { module: desktop/helper, goos: darwin }
+          - { module: desktop/helper, goos: windows }
+          - { module: native, goos: linux }
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # The same input the build jobs use, so the scan sees the Go release
+      # that the shipped binaries are built with.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+
+      - name: install GUI toolkit deps
+        if: matrix.module == 'native'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev xorg-dev libxxf86vm-dev \
+            libwayland-dev libxkbcommon-dev
+
+      - name: install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      - name: govulncheck
+        working-directory: ${{ matrix.module }}
+        env:
+          GOOS: ${{ matrix.goos }}
+        run: govulncheck ./...
