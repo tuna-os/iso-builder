@@ -21,7 +21,7 @@ def test_no_prebuilt_iso_is_ever_linked(tmp_path, monkeypatch):
 def release(tag, assets, draft=False, prerelease=False):
     return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "assets": [
         {"name": name, "size": 1, "state": "uploaded",
-         "browser_download_url": f"https://github.com/tuna-os/iso-builder/releases/download/{tag}/{name}"}
+         "browser_download_url": f"https://github.com/tuna-os/media-writer/releases/download/{tag}/{name}"}
         for name in assets]}
 
 
@@ -40,6 +40,13 @@ def test_media_writer_uses_newest_published_release_with_known_assets():
 
 def test_no_media_writer_release_means_no_app_route():
     assert gen.media_writer_from_releases([release("v1", ["x.zip"])]) is None
+
+
+def test_assets_hosted_outside_the_media_writer_repository_are_not_linked():
+    rel = release("media-writer-v1.0.0", ["TunaOS-Media-Writer-macOS.dmg"])
+    rel["assets"][0]["browser_download_url"] = rel["assets"][0]["browser_download_url"].replace(
+        "tuna-os/media-writer", "tuna-os/iso-builder")
+    assert gen.media_writer_from_releases([rel]) is None
 
 
 def test_only_trusted_signing_hides_the_first_launch_hint():

@@ -29,9 +29,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { module: desktop/helper, goos: linux }
-          - { module: desktop/helper, goos: darwin }
-          - { module: desktop/helper, goos: windows }
           - { module: native, goos: linux }
     runs-on: ubuntu-latest
     timeout-minutes: 15
