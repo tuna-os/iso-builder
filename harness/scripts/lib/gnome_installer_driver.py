@@ -87,10 +87,13 @@ def verify_progress_rows(rows, heading):
                   lambda text: bool(re.fullmatch(r'(?:[0-9]|[1-9][0-9]|100)%', text))]
     # Widened for gurnard:pantheon (run 43618745760): DejaVu sets the warning
     # at 370..829, and its clock and percentage sit 5px lower than GNOME's.
+    # Widened again for marlin:pantheon (run 48298849583, 300% crops): the
+    # warning reads at 383..817, the clock at y 38..69 and the percentage at
+    # y 41..70.
     bounds = [(0, 1790, 30, 45, 10, 1800, 90, 125),
-              (328, 375, 25, 40, 825, 875, 60, 78),
-              (10, 25, 17, 37, 190, 400, 52, 70),
-              (25, 95, 15, 37, 125, 140, 48, 67)]
+              (328, 390, 25, 40, 810, 875, 60, 78),
+              (10, 25, 17, 40, 190, 400, 52, 72),
+              (25, 95, 15, 44, 125, 140, 48, 73)]
     selected = []
     for predicate, limit in zip(predicates, bounds):
         matches = [(text, box) for text, box in rows if predicate(text)]
