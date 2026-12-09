@@ -857,10 +857,11 @@ def test_summary_warning_and_full_frame_mode_must_agree(mode):
         with pytest.raises(driver.Unverified):
             driver.verify_summary(changed, mode, SOURCE_REF)
 
-@pytest.mark.parametrize('right,accepted', [(405, True), (379, True), (369, False), (447, False)])
+@pytest.mark.parametrize('right,accepted', [(405, True), (379, True), (354, True), (344, False), (447, False)])
 def test_summary_warning_width_follows_the_font_not_one_constant(right, accepted):
     # Run 42274770358 (grouper:gnome): Ubuntu's font sets the same warning
-    # 405px wide where Adwaita's measured 420-446.
+    # 405px wide where Adwaita's measured 420-446; run 47568465089
+    # (marlin:pantheon) measured 354.
     screen = FakeScreen('summary', mode='plain')
     (text, (left, top, _, bottom)), = screen.summary_warning()
     screen.summary_warning = lambda: [(text, (left, top, right, bottom))]
@@ -2156,3 +2157,29 @@ def test_a_slash_misread_does_not_relax_the_encryption_choice():
     cards = marlin_pantheon_summary_cards()
     with pytest.raises(driver.Unverified, match='does not exactly match'):
         driver.verify_summary_cards(cards, 'luks', 'ghcr.io/tuna-os/marlin:pantheon')
+
+
+@pytest.mark.parametrize('read', ['Everything on /devivda will be erased. This cannot be undone.',
+                                  'Everything on Idevivda will be erased. This cannot be undone.'])
+def test_a_warning_whose_slashes_were_misread_still_verifies(read):
+    """iso-builder run 47568465089 (marlin:pantheon, both lanes): the summary
+    showed "Everything on /dev/vda will be erased." and the warning crop was
+    read as "/devivda"."""
+    screen = FakeScreen('summary')
+    _, box = captured_rows(SUMMARY['warning']['words'])[1][0]
+    screen.summary_warning = lambda: [(read, box)]
+    driver.verify_summary(screen, 'plain', SOURCE_REF)
+    assert screen._summary_verified
+
+
+@pytest.mark.parametrize('read', ['Everything on /devivdb will be erased. This cannot be undone.',
+                                  'Everything on devvda will be erased. This cannot be undone.',
+                                  'Everything on Xdevivda will be erased. This cannot be undone.',
+                                  'Everything on /devivda will be erased.'])
+def test_only_the_slash_positions_relax_on_the_warning(read):
+    screen = FakeScreen('summary')
+    _, box = captured_rows(SUMMARY['warning']['words'])[1][0]
+    screen.summary_warning = lambda: [(read, box)]
+    with pytest.raises(driver.Unverified, match='erase warning does not exactly match'):
+        driver.verify_summary(screen, 'plain', SOURCE_REF)
+    assert not screen._summary_verified
