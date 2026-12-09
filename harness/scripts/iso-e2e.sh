@@ -1468,7 +1468,7 @@ boot_live_iso() {
 		-device "virtio-blk-pci,drive=swapdisk,serial=${SWAP_DISK_SERIAL}" \
 		-drive "if=none,id=scratchdisk,file=${SCRATCH_DISK},format=qcow2" \
 		-device "virtio-blk-pci,drive=scratchdisk,serial=${SCRATCH_DISK_SERIAL}" \
-		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22${STRICT_NETDEV_RESTRICT}" \
+		-netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22${STRICT_NETDEV_RESTRICT}" \
 		-device virtio-net-pci,netdev=net0 \
 		${VSOCK_ARGS[@]+"${VSOCK_ARGS[@]}"} \
 		-monitor "unix:${MONITOR_SOCK},server,nowait" \
@@ -3225,7 +3225,7 @@ EOF
 		# create a way for QEMU to fail to start on a busy port.
 		local INSTALLED_HOSTFWD=""
 		[[ "${TUNAOS_E2E_SESSION_LOGIN:-0}" -eq 1 ]] &&
-			INSTALLED_HOSTFWD=",hostfwd=tcp::${SSH_PORT}-:22"
+			INSTALLED_HOSTFWD=",hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22"
 
 		# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
 		"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
@@ -3541,7 +3541,7 @@ EOF
 		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
 		-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
 		-device "virtio-blk-pci,drive=disk,bootindex=0${QEMU_DISK_IOTHREAD_OPT:-}" \
-		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22${STRICT_NETDEV_RESTRICT}" \
+		-netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22${STRICT_NETDEV_RESTRICT}" \
 		-device virtio-net-pci,netdev=net0 \
 		-monitor "unix:${MONITOR_SOCK},server,nowait" \
 		"${E2E_SERIAL_ARGS[@]}" \
@@ -3878,7 +3878,7 @@ strict_launch_installed() {
 		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
 		-drive "if=none,id=disk,file=${disk},format=qcow2" \
 		-device "virtio-blk-pci,drive=disk,bootindex=0${QEMU_DISK_IOTHREAD_OPT:-}" \
-		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22${STRICT_NETDEV_RESTRICT}" \
+		-netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22${STRICT_NETDEV_RESTRICT}" \
 		-device virtio-net-pci,netdev=net0 \
 		${VSOCK_ARGS[@]+"${VSOCK_ARGS[@]}"} \
 		-monitor "unix:${MONITOR_SOCK},server,nowait" \
@@ -5136,7 +5136,7 @@ boot_disk_image() {
 		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
 		-drive "if=none,id=disk,file=${ISO_PATH},format=${fmt}" \
 		-device "virtio-blk-pci,drive=disk${QEMU_DISK_IOTHREAD_OPT:-}" \
-		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22${STRICT_NETDEV_RESTRICT}" \
+		-netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22${STRICT_NETDEV_RESTRICT}" \
 		-device virtio-net-pci,netdev=net0 \
 		-monitor "unix:${MONITOR_SOCK},server,nowait" \
 		"${VSOCK_ARGS[@]}" \

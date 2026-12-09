@@ -31,6 +31,27 @@ func TestRawDeviceNode(t *testing.T) {
 	}
 }
 
+// The helper VM runs as root with the user's drive attached, so nothing it
+// starts may listen beyond loopback, and the unauthenticated VNC console
+// must not carry QEMU's monitor.
+func TestHelperVMArgs_LoopbackOnlyAndNoMonitor(t *testing.T) {
+	args := helperVMArgs("/w/vm-root.qcow2", "/w/seed.iso", "/dev/rdisk4", 50022, 44100)
+	joined := strings.Join(args, " ")
+
+	if !strings.Contains(joined, "hostfwd=tcp:127.0.0.1:50022-:22") {
+		t.Errorf("SSH forward is not bound to 127.0.0.1: %s", joined)
+	}
+	if !strings.Contains(joined, "-vnc 127.0.0.1:44100") {
+		t.Errorf("VNC is not bound to 127.0.0.1: %s", joined)
+	}
+	if !strings.Contains(joined, "-monitor none") {
+		t.Errorf("QEMU monitor is not disabled: %s", joined)
+	}
+	if !strings.Contains(joined, "file=/dev/rdisk4,format=raw") {
+		t.Errorf("target drive is not attached raw: %s", joined)
+	}
+}
+
 func TestFreeLocalPort(t *testing.T) {
 	port, err := freeLocalPort()
 	if err != nil {

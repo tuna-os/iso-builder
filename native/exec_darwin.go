@@ -209,19 +209,7 @@ func bootHelperVM(drivePath string, onLine func(string)) (client *ssh.Client, cl
 	vncDisplay := vncPort - 5900
 
 	onLine("Starting helper VM (this takes a few minutes on first run)...")
-	qemuArgs := []string{
-		"-machine", "q35",
-		"-cpu", "max", // TCG default (qemu64) lacks x86-64-v3, which both the guest OS and the tacklebox binary itself need — see native/README.md
-		"-m", "4096",
-		"-smp", "2",
-		"-drive", "if=virtio,file=" + vmDisk + ",format=qcow2",
-		"-drive", "if=virtio,file=" + seedISO + ",format=raw",
-		"-drive", "if=virtio,file=" + rawDrive + ",format=raw",
-		"-netdev", fmt.Sprintf("user,id=net0,hostfwd=tcp::%d-:22", sshPort),
-		"-device", "virtio-net,netdev=net0",
-		"-display", "none",
-		"-vnc", fmt.Sprintf("127.0.0.1:%d", vncDisplay),
-	}
+	qemuArgs := helperVMArgs(vmDisk, seedISO, rawDrive, sshPort, vncDisplay)
 	ctx, cancel := context.WithCancel(context.Background())
 	qemuCmd := exec.CommandContext(ctx, "qemu-system-x86_64", qemuArgs...)
 	qemuExited := make(chan error, 1)
@@ -260,6 +248,31 @@ func bootHelperVM(drivePath string, onLine func(string)) (client *ssh.Client, cl
 		cleanupWork()
 	}
 	return sshClient, cleanup, nil
+}
+
+// helperVMArgs is the QEMU command line for the helper VM.
+//
+// Nothing here listens beyond loopback. hostfwd with an empty host address
+// binds every interface, which would put the guest's SSH server on the local
+// network; waitForSSH only ever dials 127.0.0.1. The VNC listener has no
+// password, and by default QEMU puts its monitor on a virtual console of a
+// graphical display, where it can read and write host files as this user.
+// So the monitor is disabled and the console shows only the guest.
+func helperVMArgs(vmDisk, seedISO, rawDrive string, sshPort, vncDisplay int) []string {
+	return []string{
+		"-machine", "q35",
+		"-cpu", "max", // TCG default (qemu64) lacks x86-64-v3, which both the guest OS and the tacklebox binary itself need — see native/README.md
+		"-m", "4096",
+		"-smp", "2",
+		"-drive", "if=virtio,file=" + vmDisk + ",format=qcow2",
+		"-drive", "if=virtio,file=" + seedISO + ",format=raw",
+		"-drive", "if=virtio,file=" + rawDrive + ",format=raw",
+		"-netdev", fmt.Sprintf("user,id=net0,hostfwd=tcp:127.0.0.1:%d-:22", sshPort),
+		"-device", "virtio-net,netdev=net0",
+		"-display", "none",
+		"-monitor", "none",
+		"-vnc", fmt.Sprintf("127.0.0.1:%d", vncDisplay),
+	}
 }
 
 // tackleboxCloneAndBuild is the shell fragment every remote command needs
