@@ -141,7 +141,8 @@ jobs:
   # weekly schedule, dispatch) or whose diff cannot be computed runs everything.
   # The gated jobs also run when this job itself fails (result != success), so a
   # broken selector can never turn a required check into a vacuous skip.
-  #   native: native/** or this workflow (the Go module the three OS jobs test)
+  #   native: native/**, safedrives/** or this workflow (the Go modules the
+  #           three OS jobs test; native builds safedrives from ../safedrives)
   #   code:   anything except docs/examples/licence-type files
   #   catalog: the catalog sources scripts/verify-catalog.py reads. The registry
   #           check is for the weekly schedule; a pull request or push runs it
@@ -172,7 +173,7 @@ jobs:
           native=false code=false catalog=false
           while IFS= read -r -d '' path; do
             case "$path" in
-              native/*|.github/workflows/ci.yml) native=true; code=true ;;
+              native/*|safedrives/*|.github/workflows/ci.yml) native=true; code=true ;;
               *.md|docs/*|LICENSE|examples/*|.editorconfig|.github/CODEOWNERS) ;;
               *) code=true ;;
             esac
@@ -258,6 +259,15 @@ jobs:
       - name: go test
         working-directory: native
         run: go test -v -race -coverprofile coverage.out ./...
+
+      # `go test ./...` in native/ does not run the tests of a module that
+      # native/go.mod replaces with a directory. safedrives decides which
+      # disks the apps may overwrite, and its tests run nowhere else.
+      - name: go vet and go test (safedrives)
+        working-directory: safedrives
+        run: |
+          go vet ./...
+          go test -v -race ./...
 
       - name: coverage summary
         working-directory: native
