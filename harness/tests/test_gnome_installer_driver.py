@@ -1482,8 +1482,70 @@ def test_completion_title_without_descenders_is_still_the_done_page(monkeypatch,
     assert (screen.state == 'done') is accepted
 
 
+MARLIN_PANTHEON_TITLE = ('Marlin is installed', (545, 321, 733, 338))
+MARLIN_PANTHEON_RESTART_TSV = (
+    'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n'
+    '5\t1\t1\t1\t1\t1\t62\t30\t125\t27\t95\tRestart\n'
+    '5\t1\t1\t1\t1\t2\t198\t36\t72\t21\t95\tnow\n'
+)
+
+
+def marlin_pantheon_completion():
+    """iso-builder run 48349490276: the full-frame read boxes the sentence 29px
+    tall; the band re-read gives (482, 353, 794, 365); the pill spans 638..772."""
+    screen = completion_screen(BARE_INSTRUCTION, (478, 343, 796, 372))
+    screen.rows[0] = MARLIN_PANTHEON_TITLE
+    screen.lines = [text for text, _ in screen.rows]
+    screen.state = driver.classify(screen.lines)
+    screen.rgb = lambda x, y: ((53, 132, 228) if 638 <= x <= 772 and 389 <= y <= 432
+                              else (250, 250, 251))
+    return screen
+
+
+def test_marlin_pantheon_completion_page_verifies(monkeypatch):
+    screen = marlin_pantheon_completion()
+    monkeypatch.setattr(screen, '_band_row', lambda top, bottom:
+                        (BARE_INSTRUCTION, (482, 353, 794, 365)) if (top, bottom) == (352, 378) else None,
+                        raising=False)
+    monkeypatch.setattr(driver.subprocess, 'run',
+                        lambda *a, **kw: __import__('types').SimpleNamespace(stdout=MARLIN_PANTHEON_RESTART_TSV))
+    screen.verify_completion_panel()
+    assert screen.state == 'done'
+    assert screen.completion_markers == ['Marlin is installed', BARE_INSTRUCTION, 'Restart now']
+
+
+@pytest.mark.parametrize('band', [None, ('Remove the installation media.', (482, 353, 794, 365)),
+                                  (BARE_INSTRUCTION, (482, 343, 794, 372))])
+def test_marlin_pantheon_over_tall_sentence_needs_a_matching_band(monkeypatch, band):
+    screen = marlin_pantheon_completion()
+    monkeypatch.setattr(screen, '_band_row', lambda top, bottom: band, raising=False)
+    monkeypatch.setattr(driver.subprocess, 'run',
+                        lambda *a, **kw: __import__('types').SimpleNamespace(stdout=MARLIN_PANTHEON_RESTART_TSV))
+    screen.verify_completion_panel()
+    assert screen.state == 'unknown'
+
+
+def test_marlin_pantheon_restart_label_bounds():
+    assert driver.verify_restart_rows([('Restart now', (62, 30, 270, 57))]) == 'Restart now'
+    with pytest.raises(driver.Unverified):
+        driver.verify_restart_rows([('Restart now', (66, 30, 270, 57))])
+
+
+@pytest.mark.parametrize('width,accepted', [(188, True), (180, True), (179, False)])
+def test_marlin_pantheon_title_width_floor(monkeypatch, width, accepted):
+    screen = marlin_pantheon_completion()
+    left = 640-width//2
+    screen.rows[0] = ('Marlin is installed', (left, 321, left+width, 338))
+    monkeypatch.setattr(screen, '_band_row', lambda top, bottom:
+                        (BARE_INSTRUCTION, (482, 353, 794, 365)), raising=False)
+    monkeypatch.setattr(driver.subprocess, 'run',
+                        lambda *a, **kw: __import__('types').SimpleNamespace(stdout=MARLIN_PANTHEON_RESTART_TSV))
+    screen.verify_completion_panel()
+    assert (screen.state == 'done') is accepted
+
+
 @pytest.mark.parametrize('instruction,low,high', [
-    (BARE_INSTRUCTION, 330, 400), (TIMED_INSTRUCTION, 490, 515),
+    (BARE_INSTRUCTION, 305, 400), (TIMED_INSTRUCTION, 490, 515),
 ])
 @pytest.mark.parametrize('edge', ['below', 'low', 'high', 'above'])
 def test_completion_width_bounds_are_specific_to_instruction(monkeypatch, instruction, low, high, edge):
@@ -1611,10 +1673,12 @@ def test_completion_never_bypasses_same_frame_guards(monkeypatch, mutation, init
     empty = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n'
     def run(command, **options):
         calls.append(command)
-        # A missing title or media line may be re-read once from its own band
-        # of the same frame; nothing else may run, and an empty read admits nothing.
-        if mutation in ('missing-title', 'missing-media', 'wrong-media') and any(str(a).startswith('900x') for a in command) \
-                or command[0] == 'tesseract' and mutation in ('missing-title', 'missing-media', 'wrong-media'):
+        # A missing title or media line, or an over-tall media box, may be
+        # re-read once from its own band of the same frame; nothing else may
+        # run, and an empty read admits nothing.
+        rereads = ('missing-title', 'missing-media', 'wrong-media', 'media-height')
+        if mutation in rereads and any(str(a).startswith('900x') for a in command) \
+                or command[0] == 'tesseract' and mutation in rereads:
             from types import SimpleNamespace
             return SimpleNamespace(stdout=empty)
         pytest.fail('invalid completion reached OCR')

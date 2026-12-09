@@ -362,7 +362,9 @@ def verify_restart_rows(rows):
     if len(rows) != 1 or rows[0][0] != 'Restart now':
         raise Unverified('completion control label is absent or ambiguous')
     box = rows[0][1]
-    bounds = ((30, 48), (20, 35), (270, 305), (50, 72))
+    # marlin:pantheon's narrower label reads at (62, 30, 270, 57) in the 300%
+    # crop (iso-builder run 48349490276).
+    bounds = ((30, 65), (20, 35), (270, 305), (50, 72))
     if (len(box) != 4 or any(type(value) is not int for value in box)
             or not all(low <= value <= high for value, (low, high) in zip(box, bounds))):
         raise Unverified('completion control geometry is unverified')
@@ -592,24 +594,40 @@ class Screen:
         # Canonical Ubuntu 24 OCR measured timed widths 494–511 pixels.
         # gurnard:pantheon (run 43618745760): DejaVu sets the bare sentence 340px
         # wide, at y 348, and its 16px title has no descenders.
-        media_width = (330, 400) if instruction == bare_instruction else (490, 515)
+        # marlin:pantheon (iso-builder run 48349490276): the band reads the bare
+        # sentence 312px wide at y 353, the title 188px wide.
+        media_width = (305, 400) if instruction == bare_instruction else (490, 515)
         title, box = titles[0]
+
+        def media_fits(mbox):
+            return (346 <= mbox[1] <= 362 and 10 <= mbox[3]-mbox[1] <= 18
+                    and abs((mbox[0]+mbox[2])/2-640) <= 4
+                    and media_width[0] <= mbox[2]-mbox[0] <= media_width[1])
+
         mbox = media[0][1]
+        # marlin:pantheon's full-frame read boxes the exact sentence at
+        # (478, 343, 796, 372), 29px tall; its band re-read must then give the
+        # same sentence inside the bounds. Only an over-tall box is re-read.
+        if mbox[3]-mbox[1] > 18:
+            row = self._band_row(352, 378)
+            if row and row[0] == instruction:
+                mbox = row[1]
         # 18px floor: titles without descenders ("Marlin is installed",
         # "Albacore is installed") are ~20px tall; with them 26-28px.
         if not (317 <= box[1] <= 325 and 16 <= box[3]-box[1] <= 32
                 and abs((box[0]+box[2])/2-640) <= 4
-                and 200 <= box[2]-box[0] <= 600
-                and 346 <= mbox[1] <= 362 and 10 <= mbox[3]-mbox[1] <= 18
-                and abs((mbox[0]+mbox[2])/2-640) <= 4
-                and media_width[0] <= mbox[2]-mbox[0] <= media_width[1]):
+                and 180 <= box[2]-box[0] <= 600
+                and media_fits(mbox)):
             return
         # Anchor the text-only crop to the measured heading; reject unsupported
         # layout and dimmed/disabled/covered original pixels before OCR.
         # The pill sits 98px below the title's top; Pantheon's shorter 16px
         # title and 13px sentence put it 88px below (run 43618745760).
-        for drop in (98, 88):
-            label = self._restart_label(box, restarts, drop)
+        # marlin:pantheon's 135px pill spans 638..772 and 389..432: its centre
+        # is 65px right of the page centre, 90px below the title's top
+        # (run 48349490276).
+        for dx, drop in ((72, 98), (72, 88), (65, 90)):
+            label = self._restart_label(box, restarts, drop, dx)
             if label:
                 break
         else:
@@ -617,9 +635,9 @@ class Screen:
         self.completion_markers = [title, instruction, label]
         self.state = 'done'
 
-    def _restart_label(self, box, restarts, drop):
-        """The measured Restart pill and its label, for one title-to-pill drop."""
-        cx, cy = self.width//2+72, box[1]+drop
+    def _restart_label(self, box, restarts, drop, dx=72):
+        """The measured Restart pill and its label, for one measured pill position."""
+        cx, cy = self.width//2+dx, box[1]+drop
         page = [(220, 314), (1060, 314), (220, 454), (1060, 454)]
 
         def plain(points):
