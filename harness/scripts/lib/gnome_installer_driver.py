@@ -331,10 +331,12 @@ def install_box_from_rows(rows, left, top):
     if len(rows) != 1 or ' '.join(rows[0][0].split()) != 'Install':
         raise Unverified('final control label is absent, wrong or ambiguous')
     box = rows[0][1]
+    # marlin:pantheon's font sets "Install" 34px wide at (27, 14, 61, 23)
+    # (iso-builder run 48210465970); its place must still match.
     if not (len(box) == 4 and all(type(value) is int for value in box)
             and 18 <= box[0] <= 28 and 61 <= box[2] <= 71
             and 9 <= box[1] <= 19 and 20 <= box[3] <= 30
-            and 35 <= box[2]-box[0] <= 55 and 8 <= box[3]-box[1] <= 18):
+            and 32 <= box[2]-box[0] <= 55 and 8 <= box[3]-box[1] <= 18):
         raise Unverified('final control text geometry is unverified')
     return (left + box[0], top + box[1], left + box[2], top + box[3])
 

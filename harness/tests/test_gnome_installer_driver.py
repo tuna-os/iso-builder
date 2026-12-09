@@ -995,8 +995,14 @@ def test_measured_button_words_map_to_original_pixels():
     assert driver.install_box_from_rows(rows, 595, 645) == (618, 659, 661, 670)
 
 
+def test_pantheon_narrow_install_label_maps_to_original_pixels():
+    # marlin:pantheon, iso-builder run 48210465970: "Install" read 34px wide.
+    assert driver.install_box_from_rows([('Install', (27, 14, 61, 23))], 595, 641) == (622, 655, 656, 664)
+
+
 @pytest.mark.parametrize('rows', [
     [], [('Install', (23, 14, 66, 25))]*2,
+    [('Install', (28, 14, 59, 23))],
     [('Install now', (23, 14, 66, 25))],
     [('Cancel', (23, 14, 66, 25))],
     [('Install', (0, 14, 43, 25))],
