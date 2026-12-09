@@ -1272,6 +1272,31 @@ def test_progress_clock_and_percentage_boundaries(clock, percent):
     assert driver.verify_progress_rows(rows, 'Almost ready...')[2:] == [clock, percent]
 
 
+MARLIN_PANTHEON_PROGRESS_ROWS = [
+    # iso-builder run 48298849583, plain lane, walkthrough-pantheon-14.png.
+    ('Installing Marlin...', (608, 35, 1191, 100)),
+    ('Do not power off the computer.', (383, 38, 817, 69)),
+    ('1:52 elapsed', (17, 38, 197, 69)),
+    ('24%', (52, 41, 133, 70)),
+]
+
+
+def test_marlin_pantheon_progress_markers_verify():
+    assert driver.verify_progress_rows(MARLIN_PANTHEON_PROGRESS_ROWS, 'Installing Marlin...') == [
+        'Installing Marlin...', 'Do not power off the computer.', '1:52 elapsed', '24%']
+
+
+@pytest.mark.parametrize('index,box', [
+    (1, (391, 38, 817, 69)), (1, (383, 38, 809, 69)),
+    (2, (17, 41, 197, 69)), (3, (52, 45, 133, 70)), (3, (52, 41, 133, 74)),
+])
+def test_marlin_pantheon_progress_bounds_stay_tight(index, box):
+    rows = list(MARLIN_PANTHEON_PROGRESS_ROWS)
+    rows[index] = (rows[index][0], box)
+    with pytest.raises(driver.Unverified, match='geometry'):
+        driver.verify_progress_rows(rows, 'Installing Marlin...')
+
+
 def test_progress_title_crop_must_agree_with_full_frame():
     with pytest.raises(driver.Unverified):
         driver.verify_progress_rows(PROGRESS_ROWS, 'Securing your drive...')
