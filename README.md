@@ -1,5 +1,8 @@
 # TunaOS ISO Builder
 
+> **Development moved to [tuna-os/media-writer](https://github.com/tuna-os/media-writer)**
+> (`iso-builder/`). This repository keeps its history.
+
 Build a bootable **live ISO** from any bootable container image — **entirely in your browser**. No server, no upload: CI uses the same engine ([tacklebox](https://github.com/tuna-os/tacklebox)). We compile it to WebAssembly, and it runs client-side.
 
 **Live:** <https://iso.tunaos.org>
@@ -23,13 +26,13 @@ Never post account credentials or API keys in issues or pull requests.
 
 For step-by-step browser instructions and current limits, see the [browser quickstart](docs/browser-quickstart.md).
 
-1. **Pick a desktop:** the bare URL is one screen: desktop cards, a "Based on" menu and one button.
-2. **One click:** the button builds the ISO in your browser when the image has a qualification receipt. Your browser must also be able to build it. If not, the button downloads the ready-made ISO or offers TunaOS Media Writer.
-3. **Write the USB stick:** use Fedora Media Writer, balenaEtcher, or TunaOS Media Writer.
+1. **Pick a desktop:** the bare URL is one screen: desktop cards, a "Based on" menu and one button. A tunaos.org link (`?image=tuna-os/<variant>:<flavor>`) opens the same screen on that image.
+2. **One click:** the button builds the ISO in your browser when the image has a qualification receipt. Your browser must also be able to build it. If not, the button offers TunaOS Media Writer, or the steps to build it on your computer.
+3. **Write the USB stick:** use Fedora Media Writer, balenaEtcher, or TunaOS Media Writer. The page offers TunaOS Media Writer under the button. It also gives an "Open in Media Writer" link and the image's `build-request.json`.
 
 **Customize apps and settings** (or `?customize=1`) opens the full builder. It offers any image and platform, Flatpaks, system packages ([remora](https://github.com/tuna-os/remora)), custom repos and a custom registry relay. It also has the build-on-your-computer fallback.
 
-**TunaOS Media Writer** ([`desktop/`](desktop/README.md)) is the native app for macOS (SwiftUI), Windows (WinUI 3) and Linux (GTK4/libadwaita, Flatpak). It builds the same image on your computer with the same engine and writes it to a USB stick. Downloads: the latest [`media-writer-v*` release](https://github.com/tuna-os/iso-builder/releases); `downloads.json` links them from iso.tunaos.org at deploy time.
+**TunaOS Media Writer** is the native app for macOS, Windows and Linux; it lives in [tuna-os/media-writer](https://github.com/tuna-os/media-writer). Besides moving a computer to TunaOS, it writes the installer image to a USB stick with the same tacklebox engine. Downloads: the latest [`media-writer-v*` release](https://github.com/tuna-os/media-writer/releases); `downloads.json` links them from iso.tunaos.org at deploy time.
 
 ---
 
@@ -139,6 +142,46 @@ and artifact identities for the strict invocation. Only LUKS with diagnostics
 sets `TUNAOS_INSTALLED_BOOT_DIAGNOSTIC=1`. Neither single-mode result is full
 qualification evidence.
 
+#### Where the guest runs (`runner`)
+
+The `runner` input sets the host for the `full-matrix` cells:
+
+| `runner` | Host | Use it for |
+|---|---|---|
+| `github` (default) | GitHub-hosted `ubuntu-24.04`, software rendering only | GNOME cells with an ISO of less than about 16 GB |
+| `karnataka-gpu` | Self-hosted `tuna-iso-gpu` scale set, with KVM and a DRM render node | Pantheon, niri, KDE, XFCE and COSMIC cells, and ISOs of more than about 16 GB |
+
+On `github`, only GNOME cells can qualify: without a GPU, the other desktops
+show a black screen. On `karnataka-gpu`, `just gpu-host-preflight` fails the
+cell closed if the host has no KVM, no render node or no QEMU with GL. With
+`strict_roundtrip_test=true`, the `full-gpu-build` job builds and uploads the
+ISO on a GitHub-hosted runner. The `karnataka-gpu` cell only downloads the ISO
+and runs the guest.
+
+The ISO, its round-trip copy and the guest overlay must fit on the disk at the
+same time. Before the round trip, a strict cell on a hosted runner compares the
+free disk space with the ISO size. If the space is too small, the cell shows a
+warning. Then dispatch the cell again with `-f runner=karnataka-gpu` (#447).
+
+#### Test a retained ISO again (`strict-reuse.yml`)
+
+The `Strict reuse` workflow runs the strict guest again on an ISO that an
+earlier `ci.yml` dispatch built and retained. It does not build the ISO again,
+so use it when only the harness changed. It never gives a qualification: it
+writes no receipt.
+
+The run that built the ISO must have used `retain_iso_artifact=true` (3-day
+default retention). Its browser-evidence artifact (kept 90 days) must also
+still exist. Give the run ID, the run try (`reuse_iso_attempt`) and the one
+`only=` slug of that run. Set `diagnostic_unqualified` to the value that run
+used:
+
+```sh
+gh workflow run strict-reuse.yml \
+  -f reuse_iso_run_id=<run-id> -f reuse_iso_attempt=1 -f only=skipjack-gnome \
+  -f strict_install_mode=plain -f diagnostic_unqualified=false -f runner=github
+```
+
 #### Qualification receipts (`strict_install_mode=both`)
 
 `both` runs the strict harness once with `--strict-offline-gui=plain,luks`
@@ -228,9 +271,11 @@ for the drive-management lifecycle and safety model.
 ## Deploy
 
 ```sh
-cd app    && npx wrangler deploy   # Deploys Workers static assets (iso.tunaos.org)
-cd worker && npx wrangler deploy   # Deploys to Workers (relay.tunaos.org)
+(cd app    && npm ci && npx --no-install wrangler deploy)   # Deploys Workers static assets (iso.tunaos.org)
+(cd worker && npm ci && npx --no-install wrangler deploy)   # Deploys to Workers (relay.tunaos.org)
 ```
+
+`npm ci` installs the wrangler version locked in that directory's `package-lock.json`. Without it, `npx` downloads the newest wrangler from the npm registry and runs it with your Cloudflare token.
 
 *Note: You need `CLOUDFLARE_API_TOKEN` in your environment, with the Workers and Pages deployment scope.*
 

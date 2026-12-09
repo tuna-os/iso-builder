@@ -6,11 +6,25 @@
 <title>ISO Builder</title>
 <link rel="icon" type="image/png" href="data:,">
 <script>
-  // The bare URL opens the one-click download view; any query parameter (a
-  // share link, ?customize=1, a preset) opens the full builder. Set before
-  // first paint so the full builder never flashes. quick-start.js removes
-  // the class when this deployment cannot offer the quick view.
-  if (!location.search) document.documentElement.classList.add("quick");
+  // The bare URL opens the one-click download view, and so does a link that
+  // names only a TunaOS image (?image=tuna-os/<variant>:<flavor>, optionally
+  // with the amd64 ?platform=), as tunaos.org sends: the view opens on that
+  // desktop and base (TBOX_QUICK_IMAGE, read by app.js and quick-start.js).
+  // Any other query parameter (a share link, ?customize=1, a preset) opens
+  // the full builder. Set before first paint so the full builder never
+  // flashes. quick-start.js removes the class when this deployment cannot
+  // offer the quick view or does not offer that image in it.
+  (function () {
+    const q = new URLSearchParams(location.search);
+    const keys = [...q.keys()];
+    const amd64 = (p) => p === "linux/amd64" || p === "x86_64";
+    if (keys.length && keys.every((k) => k === "image" || k === "platform") && q.getAll("image").length === 1 &&
+        q.getAll("platform").length <= 1 && (!q.has("platform") || amd64(q.get("platform")))) {
+      const m = /^(?:(?:ghcr\.io\/)?tuna-os\/)?([a-z0-9-]+):([a-z0-9-]+)$/.exec(q.get("image").trim());
+      if (m) globalThis.TBOX_QUICK_IMAGE = { variant: m[1], flavor: m[2] };
+    }
+    if (!location.search || globalThis.TBOX_QUICK_IMAGE) document.documentElement.classList.add("quick");
+  })();
 </script>
 <style>
   /* Palette and type shared with tunaos.org (src/css/custom.css and
@@ -117,14 +131,6 @@
 
   .variant-select { margin-top: .4rem; padding: .55rem .65rem; border-radius: 6px; border: none;
     background: var(--bg); color: var(--fg); font: inherit; font-size: .9rem; width: 100%; max-width: 340px; }
-
-  .tabs { display: flex; flex-wrap: wrap; gap: .3rem; border-bottom: 1px solid var(--border); padding-bottom: .4rem; margin-top: .9rem; }
-  .tab-btn { background: transparent; color: var(--dim); border: none; font-size: .84rem; font-weight: 600;
-    padding: .35rem .7rem; cursor: pointer; border-radius: 6px; }
-  .tab-btn:hover { color: var(--fg); background: var(--bg); }
-  .tab-btn.active { color: var(--fg); background: var(--panel-2); }
-  .tab-content { font-size: .88rem; line-height: 1.7; color: var(--dim); }
-  .tab-content b, .tab-content code { color: var(--fg); }
 
   pre { background: var(--bg); border-radius: 6px; }
 
@@ -241,10 +247,10 @@
   /* One-click download view (quick-start.js). Fits one screen: no scrolling. */
   #quick, html.quick main > :not(#quick) { display: none; }
   html.quick #quick { display: block; }
-  html.quick main { max-width: 760px; padding-top: 2rem; padding-bottom: 2rem; }
+  html.quick main { max-width: 760px; padding-top: 2rem; padding-bottom: 1rem; }
   #quick [hidden] { display: none !important; }
   #quick h1 { margin-bottom: .3rem; }
-  .quick-sub { color: var(--dim); margin: 0 0 1.4rem; }
+  .quick-sub { color: var(--dim); margin: 0 0 1.1rem; }
   .quick-desktops { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; }
   .quick-desktop { position: relative; display: flex; flex-direction: column; gap: .3rem; margin: 0; padding: .9rem 1rem;
     min-height: 104px; border: 2px solid var(--border); border-radius: 12px; background: var(--panel); cursor: pointer; }
@@ -258,13 +264,27 @@
   .quick-base label { margin: 0; color: var(--dim); font-weight: 400; }
   .quick-base select { min-height: 40px; padding: .4rem .6rem; border-radius: 8px; border: 1px solid var(--border);
     background: var(--panel); color: var(--fg); font: inherit; font-size: .92rem; max-width: 100%; }
-  .quick-action { margin-top: 1.5rem; }
+  .quick-action { margin-top: 1.3rem; }
   #quick .button, #quick-download { display: inline-flex; align-items: center; justify-content: center; min-height: 52px;
     padding: .7rem 2rem; border-radius: 10px; border: none; background: var(--accent); color: var(--accent-ink, #1d1f21);
     font: inherit; font-weight: 700; font-size: 1.05rem; text-decoration: none; cursor: pointer; }
   #quick .button:hover, #quick-download:hover:not(:disabled) { filter: brightness(1.12); }
   .quick-fine { color: var(--dim); font-size: .85rem; margin: .55rem 0 0; }
-  #quick-app-reason { margin: 0 0 .7rem; }
+  #quick-arm { margin: 0 0 .9rem; padding: .7rem .9rem; border-radius: 8px; border-left: 3px solid var(--warn); background: var(--panel); }
+  #quick code { font-size: .8rem; color: var(--fg); overflow-wrap: anywhere; }
+  #quick-app-reason, #quick-app-title { margin: 0 0 .6rem; }
+  #quick-app-title { font-weight: 600; }
+  /* Beside another primary route the app is the second action: a rule above
+     it and an outlined button, so the primary button stays the one to press. */
+  #quick-app.is-secondary { margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--border); }
+  #quick-app.is-secondary .button { min-height: 40px; padding: .4rem 1.2rem; font-size: .95rem; background: none;
+    color: var(--accent-soft); border: 1px solid var(--accent); }
+  .quick-app-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.2rem; }
+  .quick-app-links { font-size: .92rem; }
+  .quick-app-links a, .quick-app-links .linklike { color: var(--accent-soft); }
+  #quick-phone p:first-child { margin: 0 0 .8rem; font-size: 1.02rem; }
+  #quick-app .quick-fine { margin-top: .3rem; }
+  #quick-app #quick-app-nothing { color: var(--warn); }
   #quick-progress progress { height: 10px; margin-top: .5rem; }
   #quick-stage { margin: 0; font-weight: 600; }
   #quick-result { margin-top: 1.2rem; padding: 1rem 1.2rem; border-radius: 12px; background: var(--panel); }
@@ -274,7 +294,7 @@
   #quick-failed-actions { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
   .linklike { background: none; border: none; padding: 0; color: var(--accent-soft); font: inherit; font-weight: 400;
     text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-  .quick-more { margin: 1.6rem 0 0; font-size: .9rem; }
+  .quick-more { margin: 1.2rem 0 0; font-size: .9rem; }
   #quick-back { display: inline-block; margin-bottom: 1rem; font-size: .9rem; }
   #quick.is-busy .quick-desktop { cursor: default; opacity: .6; }
   @media (max-width: 600px) { html.quick main { padding-top: 1.2rem; } .quick-desktops { grid-template-columns: 1fr 1fr; }
@@ -295,27 +315,48 @@
     <div id="quick-desktops" class="quick-desktops" role="radiogroup" aria-label="Desktop"></div>
     <div class="quick-base"><label for="quick-base">Based on</label><select id="quick-base"></select></div>
     <div class="quick-action" id="quick-action">
+      <p id="quick-arm" role="note" hidden>This download is for PCs with Intel or AMD processors. Macs with Apple chips (M1, M2 and newer) can’t start TunaOS yet: <a href="https://tunaos.org/docs/apple-silicon">Apple Silicon Macs</a>.</p>
       <button id="quick-download" type="button">Download ISO</button>
       <a id="quick-prebuilt" class="button" hidden>Download ISO</a>
+      <div id="quick-phone" hidden>
+        <p id="quick-phone-text">You’ll need a Windows, Mac or Linux PC and a USB stick of 16 GB or larger. Open this page on that computer to download TunaOS.</p>
+        <button type="button" id="quick-phone-share" class="button">Copy link</button>
+        <p class="quick-fine" id="quick-phone-status" role="status"></p>
+      </div>
+      <div id="quick-progress" hidden>
+        <p id="quick-stage" role="status" aria-live="polite"></p>
+        <progress id="quick-bar" max="1" aria-label="Download progress"></progress>
+        <p class="quick-fine">Keep this tab open until it finishes. <button type="button" id="quick-cancel" class="linklike">Cancel</button></p>
+      </div>
+      <div id="quick-under">
+        <p id="quick-meta" class="quick-fine"></p>
+        <p class="quick-fine" id="quick-pin" hidden></p>
+        <p class="quick-fine" id="quick-flatpaks" hidden></p>
+        <p class="quick-fine" id="quick-usb">You need a USB stick of 16 GB or larger; everything on it is erased.</p>
+        <p class="quick-fine" id="quick-erase">Installing erases the computer’s drive. Want to keep Windows? <a href="https://tunaos.org/wootc">Use wootc</a>.</p>
+        <p class="quick-fine" id="quick-mac" hidden>For PCs and Intel Macs. Macs with Apple chips can’t start it: <a href="https://tunaos.org/docs/apple-silicon">Apple Silicon Macs</a>.</p>
+      </div>
       <div id="quick-app" hidden>
         <p id="quick-app-reason"></p>
-        <a id="quick-app-download" class="button">Get the app</a>
+        <p id="quick-app-title">Or skip the ISO file: TunaOS Media Writer downloads TunaOS and writes the USB stick for you.</p>
+        <div class="quick-app-row">
+          <a id="quick-app-download" class="button">Get the app</a>
+          <span id="quick-app-links" class="quick-app-links"><a id="quick-app-open">Open in Media Writer</a><span id="quick-app-sep"> · </span><button type="button" id="quick-app-request" class="linklike">Download this image’s build request</button></span>
+        </div>
+        <p class="quick-fine" id="quick-app-nothing" role="status" hidden>Nothing happened? Install the app first, then choose Open in Media Writer again.</p>
+        <p class="quick-fine" id="quick-app-how"></p>
         <p class="quick-fine" id="quick-app-other"></p>
         <p class="quick-fine" id="quick-app-hint" hidden></p>
+        <p class="quick-fine" id="quick-app-linux" hidden>Installing it needs Flatpak, which Ubuntu doesn’t include. Set it up once: open Terminal, run <code>sudo apt install flatpak gnome-software-plugin-flatpak</code>, then restart (<a href="https://flathub.org/setup/Ubuntu">Flathub’s Ubuntu guide</a>). Then open the downloaded file with Software.<span id="quick-app-etcher"> Or skip the app: download the ISO and write it with <a href="https://etcher.balena.io/">balenaEtcher</a>.</span></p>
+        <p class="quick-fine" id="quick-app-error" role="alert" hidden></p>
       </div>
-      <p id="quick-meta" class="quick-fine"></p>
-    </div>
-    <div id="quick-progress" hidden>
-      <p id="quick-stage" role="status" aria-live="polite"></p>
-      <progress id="quick-bar" max="1" aria-label="Download progress"></progress>
-      <p class="quick-fine">Keep this tab open until it finishes.</p>
     </div>
     <div id="quick-result" hidden role="status">
       <p id="quick-result-text"></p>
-      <p id="quick-next">Next: put the file on a USB stick with <a href="https://fedoraproject.org/workstation/download" target="_blank" rel="noopener">Fedora Media Writer</a> or <a href="https://etcher.balena.io/" target="_blank" rel="noopener">balenaEtcher</a>, then start your computer from the stick. <a id="quick-guide" target="_blank" rel="noopener">Installation guide</a></p>
+      <p id="quick-next">Next: write the ISO to your USB stick with <a href="https://etcher.balena.io/">balenaEtcher</a> (choose Flash from file). Then <a href="https://tunaos.org/docs/start-from-usb">start the computer from the USB stick</a> and <a href="https://tunaos.org/docs/installer">follow the installer</a>.</p>
       <p id="quick-failed-actions"><a id="quick-alt-prebuilt" class="button">Download the ready-made ISO</a><button type="button" id="quick-alt-local" class="linklike">Build it on your computer instead</button><button type="button" id="quick-retry" class="linklike">Try again</button></p>
     </div>
-    <p class="quick-more"><button type="button" id="quick-customize" class="linklike">Customize apps and settings</button></p>
+    <p class="quick-more"><a href="https://tunaos.org/download">Other ways to install TunaOS</a> · <button type="button" id="quick-customize" class="linklike">Customize apps and settings</button></p>
   </section>
   <a id="quick-back" href="./" hidden>← Simple download</a>
   <div class="experience-switcher"><label for="experience">Experience</label><select id="experience" aria-describedby="experience-help"></select><p id="experience-help" class="helper">Changing experience starts a new setup. Finish any build or save first.</p></div>
@@ -479,6 +520,19 @@
     <div class="note hidden" id="initrdnote"></div>
     <details><summary>Technical details</summary><div id="log"></div></details>
   </div>
+  <div class="card hidden" id="mediumcard">
+    <h3 style="margin-top:0">Download the installer image</h3>
+    <p class="sub" id="medium-blurb">CI built and qualified this image. This tab fetches it, verifies it, and saves one file. That file boots as an ISO and also works with <code>dd</code>.</p>
+    <p class="helper" id="medium-pin"></p>
+    <p class="helper" id="medium-flatpaks"></p>
+    <div class="row">
+      <button id="medium-download">Download the installer image</button>
+      <button type="button" id="medium-cancel" class="secondary" disabled>Cancel</button>
+    </div>
+    <p id="medium-stage" role="status" aria-live="polite"></p>
+    <progress aria-label="Installer image download progress" id="medium-bar" max="1"></progress>
+    <p id="medium-result" role="status"></p>
+  </div>
   <div class="card hidden" id="fallbackcard">
     <h3 style="margin-top:0">Build on your own machine</h3>
     <p id="fallback-app" hidden><a id="fallback-app-link"></a> builds this image and writes your USB stick, no commands needed. Or build it from a terminal:</p>
@@ -502,53 +556,7 @@
     
     <p id="delivery-status" role="status"></p>
     <p class="helper">Saving does not independently verify the saved file. Input digest checks establish byte integrity, not publisher authentication. A successful build does not establish that this ISO boots or installs on your computer.</p>
-    <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab(event, 'etcher')">BalenaEtcher</button>
-      <button class="tab-btn" onclick="switchTab(event, 'ventoy')">Ventoy</button>
-      <button class="tab-btn" onclick="switchTab(event, 'rufus')">Rufus</button>
-      <button class="tab-btn" onclick="switchTab(event, 'dd')">Terminal (dd)</button>
-    </div>
-    
-    <div id="tab-etcher" class="tab-content" style="margin-top:1rem">
-      <ol style="padding-left:1.2rem;margin:0">
-        <li>Download and install <a href="https://etcher.balena.io/" target="_blank" rel="noopener">BalenaEtcher</a> (supports Windows, macOS, and Linux).</li>
-        <li>Use a USB drive with capacity larger than the downloaded ISO file. Back up its files and verify the selected drive before flashing; flashing erases its contents.</li>
-        <li>Open Etcher, click <b>Flash from file</b> and select your downloaded ISO.</li>
-        <li>Select your USB target and click <b>Flash!</b>.</li>
-      </ol>
-    </div>
-    
-    <div id="tab-ventoy" class="tab-content hidden" style="margin-top:1rem">
-      <p style="margin:0 0 .5rem;font-size:.85rem;color:var(--warn)"><strong>Warning:</strong> Normal Ventoy installation reformats the selected USB drive and erases all its data. Back up its files and verify the target drive before you install.</p>
-      <p class="sub">Check your edition's USB-writing instructions first. <a href="https://docs.projectbluefin.io/installation/" target="_blank" rel="noopener">Bluefin recommends Fedora Media Writer and does not support Ventoy.</a></p>
-      <ol style="padding-left:1.2rem;margin:0">
-        <li>If Ventoy is already installed, do not reinstall it to add this ISO. Otherwise, follow the <a href="https://www.ventoy.net/en/doc_start.html" target="_blank" rel="noopener">Ventoy installation instructions</a> after the backup and target check above.</li>
-        <li>Open the USB drive's Ventoy data partition, normally named <code>Ventoy</code>, and check that its free space exceeds the ISO file size.</li>
-        <li>Copy your downloaded ISO file onto that data partition.</li>
-        <li>Reboot your PC, boot from the USB drive, and choose the ISO from the Ventoy menu.</li>
-      </ol>
-    </div>
-
-    <div id="tab-rufus" class="tab-content hidden" style="margin-top:1rem">
-      <ol style="padding-left:1.2rem;margin:0">
-        <li>Download and open <a href="https://rufus.ie/" target="_blank" rel="noopener">Rufus</a> (Windows only).</li>
-        <li>Select your USB drive under <b>Device</b>.</li>
-        <li>Click <b>SELECT</b> and choose your downloaded ISO.</li>
-        <li>Keep default settings (GPT, UEFI) and click <b>START</b>.</li>
-        <li>If prompted for write mode, select <b>Write in ISO Image mode</b>.</li>
-      </ol>
-    </div>
-
-    <div id="tab-dd" class="tab-content hidden" style="margin-top:1rem">
-      <p style="margin:0 0 .5rem;font-size:.85rem;color:var(--warn)">Warning: writing to the wrong drive wipes it. Check the device name first.</p>
-      <ol style="padding-left:1.2rem;margin:0">
-        <li>Identify your USB drive name (e.g. <code>/dev/sdX</code> on Linux, <code>/dev/diskN</code> on macOS).</li>
-        <li>Run the following command in your terminal:
-          <pre style="padding:.6rem;overflow-x:auto;margin:.4rem 0;font:12px var(--mono)"><code>sudo dd if=path/to/image.iso of=/dev/sdX bs=4M status=progress oflag=sync</code></pre>
-        </li>
-        <li>Wait for the write command to complete and safely eject the drive.</li>
-      </ol>
-    </div>
+    <p id="postcard-next">Next: write the ISO to a USB stick of 16 GB or larger with <a href="https://etcher.balena.io/" target="_blank" rel="noopener">balenaEtcher</a> (choose Flash from file; everything on the stick is erased). Then follow the <a id="postcard-guide" target="_blank" rel="noopener">installation guide</a>.</p>
   </div>
 
   <details id="planning-recovery"><summary>Save planning choices for a refresh</summary>
@@ -560,6 +568,7 @@
     <a id="sharelink" href="#" style="word-break:break-all"><code id="share">?image=…</code></a>
     <button id="copyshare" class="secondary" style="padding:.2rem .6rem;font-size:.8rem;margin-left:.4rem">Copy</button>
   </p></details>
+  <p class="helper"><a href="https://tunaos.org/docs/iso-builder">How this builder works (developer documentation)</a></p>
 </main>
 <script src="wasm_exec.js"></script>
 <script src="layercache.js"></script>
@@ -572,6 +581,7 @@
 <script src="experience-data.js"></script>
 <script src="experiences.js"></script>
 <script src="flatpak-defaults.js"></script>
+<script src="write-medium.js"></script>
 <script src="setup-safety.js"></script>
 <script src="setup-draft.js"></script>
 <script src="app.js"></script>

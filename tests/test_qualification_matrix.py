@@ -18,7 +18,6 @@ CI_YML = ROOT / ".github" / "workflows" / "ci.yml"
 BUILDER_SPEC = ROOT / "e2e" / "tests" / "builder.spec.js"
 
 SLUG_RE = re.compile(r"^[a-z0-9-]+$")
-SHA_RE = re.compile(r"\b[0-9a-f]{40}\b")
 
 
 def _editions():
@@ -93,20 +92,30 @@ def test_ci_has_benchmark_dispatch_input():
     assert re.search(r"^\s*benchmark:\s*$", text, re.M), "ci.yml needs a `benchmark:` dispatch input"
 
 
-def test_ci_tunaos_pin_is_full_sha():
-    text = CI_YML.read_text()
-    m = re.search(r"repository:\s*tuna-os/tunaOS\s*\n\s*ref:\s*([0-9a-f]+)", text)
-    assert m, "ci.yml must pin the tunaOS checkout ref"
-    assert SHA_RE.fullmatch(m.group(1)), f"tunaOS pin {m.group(1)!r} must be a 40-char SHA"
+def test_the_strict_harness_ships_in_this_repository():
+    """harness/ replaced the tunaOS 371bd482 checkout (tunaOS#5078): nothing a
+    job sudo-executes comes from another repository (iso-builder#117)."""
+    for workflow in ("ci.yml", "strict-reuse.yml"):
+        text = (ROOT / ".github/workflows" / workflow).read_text()
+        assert "repository: tuna-os/tunaOS" not in text, f"{workflow} still checks out tunaOS"
+        assert "tunaos-e2e" not in text, f"{workflow} still names a tunaOS harness checkout"
+    recipes = (ROOT / "justfile").read_text()
+    assert "tunaos-e2e" not in recipes
+    assert recipes.count("/harness/scripts/iso-e2e.sh") == 3
+    assert (ROOT / "harness/scripts/iso-e2e.sh").is_file()
 
 
 def test_ci_guest_verify_branches_on_qualify_flag():
     text = CI_YML.read_text() + "\n" + (ROOT / "justfile").read_text()  # guest verify lives in a recipe
-    assert "--strict-offline-gui" in text, "qualify targets must use --strict-offline-gui"
+    assert "--strict-offline-gui" in text, "the strict recipe must use --strict-offline-gui"
     assert re.search(r'\[\s*"\$\{QUALIFY\}"\s*=\s*"true"\s*\]', text), \
         "guest-verify must branch on the edition qualify flag"
-    luks_block = text[text.index("--strict-offline-gui"):text.index("--strict-offline-gui") + 2000]
-    assert "--luks" in text[text.index("--strict-offline-gui"):], \
+    recipe = text[text.index("full-guest-verify:"):text.index("full-guest-verify-strict:")]
+    # Without the strict recipe's measured inputs, --strict-offline-gui fails
+    # before boot on every cell (run 45543140982): a dead gate.
+    assert "--strict-offline-gui" not in recipe
+    assert "--published" in recipe, "qualify cells boot as a published medium"
+    assert "--luks" in recipe[recipe.index("--published"):], \
         "non-qualify (reference) cells must keep the --luks check"
 
 

@@ -25,7 +25,7 @@ def longest_slug():
 
 
 def run_strict(tmp_path, workdir, slug, mode=None):
-    harness = tmp_path / 'ws/tunaos-e2e-current/scripts/iso-e2e.sh'
+    harness = tmp_path / 'ws/harness/scripts/iso-e2e.sh'
     harness.parent.mkdir(parents=True)
     ran = tmp_path / 'harness-ran'
     harness.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {ran}\n')

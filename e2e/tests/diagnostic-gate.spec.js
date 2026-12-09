@@ -183,6 +183,28 @@ test.describe("bounded strict-observed admission", () => {
     }
   });
 
+  test("both mode admits the shorter slug editions.json declares for that ref only", () => {
+    const both = { ...env, STRICT_INSTALL_MODE: "both" };
+    const hwe = { image: "tuna-os/bonito-rawhide:gnome-hwe", platform: PLATFORM };
+    const editions = [
+      { ref: "bonito-rawhide:gnome-hwe", slug: "bonito-rawhide-hwe" },
+      { ref: "bonito:kde", slug: "bonito-kde" },
+    ];
+    expect(strictObservedGrantFromEnv({ ...both, ONLY: "bonito-rawhide-hwe" }, hwe, editions)).toEqual({
+      kind: "strict-observed", ...hwe, installMode: "both", route: "retained-iso-roundtrip" });
+    expect(strictObservedGrantFromEnv({ ...both, ONLY: "bonito-rawhide-gnome-hwe" }, hwe, editions).image).toBe(hwe.image);
+    // The repo's own list declares it, so the default lookup admits it too.
+    expect(strictObservedGrantFromEnv({ ...both, ONLY: "bonito-rawhide-hwe" }, hwe).image).toBe(hwe.image);
+    for (const [only, target] of [
+      ["bonito-kde", hwe],
+      ["bonito-rawhide-hwe", { image: "tuna-os/bonito:kde", platform: PLATFORM }],
+      ["bonito-rawhide-hwe", { image: "tuna-os/bonito-rawhide:gnome", platform: PLATFORM }],
+    ]) {
+      expect(() => strictObservedGrantFromEnv({ ...both, ONLY: only }, target, editions), only).toThrow(/TBOX_E2E_STRICT_OBSERVED/);
+    }
+    expect(() => strictObservedGrantFromEnv({ ...env, ONLY: "bonito-rawhide-hwe" }, hwe, editions)).toThrow(/TBOX_E2E_STRICT_OBSERVED/);
+  });
+
   test("real app admits a both-mode observation as not-assessed", async ({ page }) => {
     await page.addInitScript(installStrictObservedGrant, { ...observedGrant(), installMode: "both" });
     await page.goto(PRESET);
@@ -500,9 +522,18 @@ test.describe("production code and CI wiring", () => {
 
   test("a refused full-build cell fails within seconds with the gate reason, not after the 5 min stall watchdog", async () => {
     test.setTimeout(180_000);
-    // A cell the catalog still refuses; the GNOME cells with receipts are
-    // qualified, so this uses one without (bonito:kde: no-qualification-receipt).
-    const refused = "tuna-os/bonito:kde";
+    // A cell the catalog still refuses with no-qualification-receipt. Chosen
+    // from the committed snapshot rather than hardcoded: catalog syncs qualify
+    // cells over time, and a fixed name starts a real build once it does.
+    const snapshot = JSON.parse(fs.readFileSync(path.join(ROOT, "app/public/catalog-snapshot.json"), "utf8"));
+    const cell = snapshot.targets.find((t) =>
+      t.availability.available && t.availability.ociPlatform.architecture === "amd64" &&
+      t.qualification.status === "unqualified" && t.qualification.reason === "no-qualification-receipt" &&
+      // Not a renamed target: its identity must equal its published ref.
+      t.targetKey === `${t.publication.ref.replace(/^ghcr\.io\/tuna-os\//, "")}:linux/amd64`);
+    expect(cell, "catalog has no amd64 cell refused with no-qualification-receipt").toBeTruthy();
+    const refused = cell.publication.ref.replace(/^ghcr\.io\//, "");
+    const slug = refused.replace(/^tuna-os\//, "").replace(":", "-");
     const env = { ...process.env, TBOX_E2E_FULL: "1", TBOX_E2E_IMAGE: refused, TBOX_E2E_PLATFORM: PLATFORM };
     for (const k of ["DIAGNOSTIC_ALLOW_UNQUALIFIED", "DIAGNOSTIC_TARGET"]) delete env[k];
     const summary = path.join(require("os").tmpdir(), `gate-summary-${process.pid}.md`);
@@ -511,7 +542,7 @@ test.describe("production code and CI wiring", () => {
     env.TBOX_E2E_SAMPLE = "1";
     env.TBOX_E2E_CACHE_MODE = "cold";
     env.TBOX_E2E_PAIR_STATE = path.join(failureRoot, "pair-inputs.json");
-    env.TBOX_E2E_EVIDENCE = path.join(failureRoot, "qual-evidence-bonito-kde-s1.json");
+    env.TBOX_E2E_EVIDENCE = path.join(failureRoot, `qual-evidence-${slug}-s1.json`);
     fs.rmSync(summary, { force: true });
     env.GITHUB_STEP_SUMMARY = summary;
     const started = Date.now();
@@ -528,7 +559,7 @@ test.describe("production code and CI wiring", () => {
     expect(elapsed).toBeLessThan(100);
     const md = fs.readFileSync(summary, "utf8");
     expect(md).toContain("no-qualification-receipt");
-    const failed = JSON.parse(fs.readFileSync(path.join(failureRoot, "failed-build-qual-evidence-bonito-kde-s1.json"), "utf8"));
+    const failed = JSON.parse(fs.readFileSync(path.join(failureRoot, `failed-build-qual-evidence-${slug}-s1.json`), "utf8"));
     expect(failed.kind).toBe("failed-browser-build-measurements");
     expect(failed.run.outcome).toBe("failed");
     expect(failed.phase).toBe("inspect");

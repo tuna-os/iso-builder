@@ -1,11 +1,11 @@
 # Harness-iteration path for the strict qualification pipeline: test an ISO that
 # an earlier ci.yml dispatch ALREADY built, round-tripped and retained, under the
-# harness pin written below. Nothing is rebuilt.
+# in-repo harness (harness/) at this run's commit. Nothing is rebuilt.
 #
 # Why it exists: of 53 full-matrix cells last week, 44 were a retry of the same
 # edition within 48 h of a previous cell, and 35 of 41 strict guest steps failed.
 # Every retry repeated the ~35 min browser build, the ISO split and the 10 GB
-# upload (~38 min) although only the harness (a pin bump, an OCR threshold, a
+# upload (~38 min) although only the harness (an OCR threshold, a
 # click target) had changed. A retry here costs download (~7) + prepare (~2.5) +
 # the guest step, and the guest step can first be pre-checked in seconds with
 # `just strict-replay` against the failed run's diag artifact.
@@ -157,31 +157,9 @@ jobs:
           run-id: ${{ github.event.inputs.reuse_iso_run_id }}
           github-token: ${{ github.token }}
 
-      # The harness revision is read from ci.yml's own pinned checkout, so a pin
-      # bump there moves this workflow with it (nothing to keep in step by hand).
-      - name: read the strict harness pin from ci.yml
-        id: pin
-        timeout-minutes: 2
-        run: |
-          set -euo pipefail
-          commit="$(python3 - <<'PY'
-          import importlib.util
-          spec = importlib.util.spec_from_file_location('bqr', 'scripts/build-qualification-receipt.py')
-          module = importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(module)
-          print(module.pinned_harness_revision(open('.github/workflows/ci.yml').read()))
-          PY
-          )"
-          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
-
-      - name: checkout current tunaOS strict harness (pinned)
-        uses: actions/checkout@v7.0.1
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-          repository: tuna-os/tunaOS
-          ref: ${{ steps.pin.outputs.commit }}
-          path: tunaos-e2e-current
+      # The strict harness is harness/ in this checkout (moved from tunaOS
+      # 371bd482, tunaOS#5078), so this workflow tests the retained ISO under
+      # the harness at its own commit, with no cross-repository checkout.
 
       - name: verify ISO artifact round trip
         id: iso-roundtrip

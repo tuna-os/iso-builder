@@ -7,36 +7,21 @@ spec = importlib.util.spec_from_file_location("generate_downloads", ROOT / "scri
 gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
 
-BASE = "https://download.tunaos.org/live-isos/"
 
-
-def iso(name, arch="", latest=True, size=6_000_000_000, url=None):
-    return {"name": name, "arch": arch, "latest": latest, "size": size, "url": url or f"{BASE}{name}.iso"}
-
-
-def test_prebuilt_links_only_amd64_latest_live_isos():
-    index = {"categories": [
-        {"id": "live-isos", "isos": [
-            iso("yellowfin-gnome-latest"),
-            iso("bonito-kde-latest", arch="x86_64"),
-            iso("bonito-kde-latest-arm64", arch="aarch64"),     # arm64 suffix after -latest
-            iso("bonito-xfce-latest", arch="aarch64"),          # arm64 by field
-            iso("bonito-niri-44-x86_64", latest=False),         # dated, not -latest
-            iso("marlin-cosmic-latest", size=0),                # empty object
-            iso("grouper-gnome-latest", url="https://evil.example/grouper-gnome-latest.iso"),
-        ]},
-        {"id": "other", "isos": [iso("albacore-latest")]},
-    ]}
-    assert gen.prebuilt_from_index(index) == {
-        "bonito-kde": {"url": f"{BASE}bonito-kde-latest.iso", "size": 6_000_000_000, "modified": None},
-        "yellowfin-gnome": {"url": f"{BASE}yellowfin-gnome-latest.iso", "size": 6_000_000_000, "modified": None},
-    }
+def test_no_prebuilt_iso_is_ever_linked(tmp_path, monkeypatch):
+    # R2 holds no ISOs: a link would be a 404 on the main button.
+    out = tmp_path / "downloads.json"
+    monkeypatch.setattr(gen, "fetch_json", lambda url, token=None: [])
+    monkeypatch.setattr(gen.sys, "argv", ["generate-downloads.py", "--out", str(out)])
+    assert gen.main() == 0
+    doc = gen.json.loads(out.read_text())
+    assert doc["schemaVersion"] == 1 and doc["prebuilt"] == {}
 
 
 def release(tag, assets, draft=False, prerelease=False):
     return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "assets": [
         {"name": name, "size": 1, "state": "uploaded",
-         "browser_download_url": f"https://github.com/tuna-os/iso-builder/releases/download/{tag}/{name}"}
+         "browser_download_url": f"https://github.com/tuna-os/media-writer/releases/download/{tag}/{name}"}
         for name in assets]}
 
 
@@ -55,6 +40,13 @@ def test_media_writer_uses_newest_published_release_with_known_assets():
 
 def test_no_media_writer_release_means_no_app_route():
     assert gen.media_writer_from_releases([release("v1", ["x.zip"])]) is None
+
+
+def test_assets_hosted_outside_the_media_writer_repository_are_not_linked():
+    rel = release("media-writer-v1.0.0", ["TunaOS-Media-Writer-macOS.dmg"])
+    rel["assets"][0]["browser_download_url"] = rel["assets"][0]["browser_download_url"].replace(
+        "tuna-os/media-writer", "tuna-os/iso-builder")
+    assert gen.media_writer_from_releases([rel]) is None
 
 
 def test_only_trusted_signing_hides_the_first_launch_hint():

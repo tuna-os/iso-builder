@@ -142,9 +142,7 @@ jobs:
   # The gated jobs also run when this job itself fails (result != success), so a
   # broken selector can never turn a required check into a vacuous skip.
   #   native: native/** or this workflow (the Go module the three OS jobs test)
-  #   code:   anything except docs/examples/licence-type files and desktop/**
-  #           (TunaOS Media Writer: nothing here builds, tests or deploys it; its
-  #           own media-writer-*.yml workflows cover it)
+  #   code:   anything except docs/examples/licence-type files
   #   catalog: the catalog sources scripts/verify-catalog.py reads. The registry
   #           check is for the weekly schedule; a pull request or push runs it
   #           only when it could change the answer.
@@ -175,7 +173,7 @@ jobs:
           while IFS= read -r -d '' path; do
             case "$path" in
               native/*|.github/workflows/ci.yml) native=true; code=true ;;
-              *.md|docs/*|LICENSE|examples/*|.editorconfig|.github/CODEOWNERS|desktop/*) ;;
+              *.md|docs/*|LICENSE|examples/*|.editorconfig|.github/CODEOWNERS) ;;
               *) code=true ;;
             esac
             case "$path" in
@@ -209,7 +207,7 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15"
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26
       # The justfile/recipe/cleanup contract tests drive the real `just`;
@@ -218,6 +216,14 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends just erofs-utils
       - run: python -m pip install pytest PyYAML
       - run: python -m pytest -q tests
+      # The strict harness (harness/, moved from tunaOS 371bd482) and the tunaOS
+      # tests that cover it. DESELECTED.txt names the ones that check tunaOS
+      # repository files rather than harness behaviour.
+      - name: harness tests
+        working-directory: harness
+        run: |
+          mapfile -t deselect < <(sed 's/^/--deselect=/' DESELECTED.txt)
+          python -m pytest -q tests "${deselect[@]}"
 
   native-linux:
     # See native-windows: same rationale for dispatch (55 runs/week x 5.7 min).
@@ -225,12 +231,15 @@ jobs:
     if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && (needs.changes.result != 'success' || needs.changes.outputs.native == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # Codecov OIDC upload
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: native/go.mod
           cache-dependency-path: native/go.sum
@@ -258,7 +267,8 @@ jobs:
         uses: codecov/codecov-action@v7.1.1
         with:
           files: native/coverage.out
-          token: ${{ secrets.CODECOV_TOKEN }}
+          # OIDC instead of a stored CODECOV_TOKEN secret; the job grants id-token: write.
+          use_oidc: true
           fail_ci_if_error: false
 
       - name: go build
@@ -289,7 +299,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: native/go.mod
           cache-dependency-path: native/go.sum
@@ -336,7 +346,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: native/go.mod
           cache-dependency-path: native/go.sum
@@ -380,7 +390,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: native/go.mod
           cache-dependency-path: native/go.sum
@@ -440,7 +450,7 @@ jobs:
           name: engine
           path: app/public/
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26
           cache: "npm"
@@ -620,7 +630,7 @@ jobs:
           name: engine
           path: app/public/
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
           node-version: 26
@@ -817,6 +827,25 @@ jobs:
         uses: extractions/setup-just@v4.0.0 # zizmor: ignore[unpinned-tools] takes the latest just as before; pinning a version is a behaviour change
         timeout-minutes: 5
 
+      # The karnataka runner image points apt at archive.ubuntu.com and
+      # security.ubuntu.com. On 2026-11-19 both were unreachable from
+      # karnataka (connect timeout) while azure.archive.ubuntu.com answered;
+      # yellowfin-xfce run 44514027484 then died in full-strict-inputs with
+      # apt exit 100. GitHub-hosted runners already use the Azure mirror, so
+      # switching only when the default does not answer changes no package.
+      - name: use a reachable Ubuntu mirror (karnataka-gpu only)
+        if: github.event.inputs.runner == 'karnataka-gpu'
+        timeout-minutes: 2
+        run: |
+          if curl -fsS -m 10 -o /dev/null http://archive.ubuntu.com/ubuntu/dists/noble/Release; then
+            echo "archive.ubuntu.com answers; keeping the default mirror"
+            exit 0
+          fi
+          echo "::warning::archive.ubuntu.com does not answer; switching apt to azure.archive.ubuntu.com"
+          sudo find /etc/apt -name '*.list' -o -name '*.sources' | while read -r f; do
+            sudo sed -i -E 's#https?://(archive|security)\.ubuntu\.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' "$f"
+          done
+
       - name: preflight GPU host (karnataka-gpu only)
         if: github.event.inputs.runner == 'karnataka-gpu'
         timeout-minutes: 15
@@ -882,7 +911,7 @@ jobs:
           name: engine
           path: app/public/
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         if: needs.full-gpu-build.result != 'success'
         timeout-minutes: 5
         with:
@@ -956,33 +985,12 @@ jobs:
         # without progress. Playwright then reports the stalled stage.
         run: just full-build
 
-      # Pinned to a commit SHA, not the default branch (iso-builder#117):
-      # scripts/iso-e2e.sh from this checkout is sudo-executed a few steps
-      # down, in the same job that later loads the R2 upload secrets — an
-      # unpinned clone would run whatever landed on tunaOS's default branch
-      # most recently, with root and (later in the job) those credentials in
-      # scope. actions/checkout (rather than a raw --depth=1 clone) is used
-      # so fetching an older SHA is reliable rather than depending on it
-      # still being the branch tip at clone time — same convention the wasm
-      # job above uses to pin tacklebox. Bump deliberately through review.
-      - name: checkout tunaOS test scripts (pinned)
-        if: github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true'
-        uses: actions/checkout@v7.0.1
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-          repository: tuna-os/tunaOS
-          ref: 5f92a7d6f46af0066b7299e5d195abb5c003ac94
-          path: tunaos-e2e
-      - name: checkout current tunaOS strict harness (pinned)
-        if: github.event.inputs.strict_roundtrip_test == 'true'
-        uses: actions/checkout@v7.0.1
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-          repository: tuna-os/tunaOS
-          ref: 5f92a7d6f46af0066b7299e5d195abb5c003ac94
-          path: tunaos-e2e-current
+      # The strict harness (scripts/iso-e2e.sh and its drivers) lives in this
+      # repository under harness/, moved from tunaOS 371bd482 (tunaOS#5078):
+      # that commit is on no tunaOS branch, and this repo is its only consumer.
+      # It runs at this job's own commit, so it is reviewed with every change
+      # and needs no cross-repository checkout (iso-builder#117 still holds:
+      # nothing sudo-executed here comes from another repository's tip).
 
       - name: verify guest under QEMU (${{ matrix.edition.slug }})
         if: github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true'
@@ -1083,6 +1091,26 @@ jobs:
           STRICT_ROUNDTRIP_TEST: ${{ github.event.inputs.strict_roundtrip_test }}
         run: just iso-artifact-drop-local
 
+      # Large ISOs (16-19 GB: skipjack-kde, bonito-gnome-nvidia, guppy-gnome)
+      # need the original, the round-trip copy and the guest overlay at once,
+      # which does not fit a stock hosted runner (#447: ENOSPC at the strict
+      # guest step). The browser build is finished here, so reclaiming the
+      # preinstalled toolchains cannot move the OPFS quota that the note above
+      # warns about. Only paths outside RUNNER_TEMP and the workspace are
+      # removed. karnataka keeps its own disk.
+      - name: free hosted-runner disk before round trip and guest
+        if: ${{ always() && !cancelled() && github.event.inputs.runner != 'karnataka-gpu' && github.event.inputs.strict_roundtrip_test == 'true' }}
+        timeout-minutes: 10
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /usr/share/swift /usr/local/share/powershell /opt/az \
+            /usr/local/julia* /usr/lib/google-cloud-sdk /usr/lib/jvm
+          docker system prune --all --force >/dev/null 2>&1 || true
+          sudo apt-get clean || true
+          df -h /
+
       # A karnataka-gpu strict cell fetches what full-gpu-build uploaded under
       # the same run-scoped name.
       - name: download ISO artifact again
@@ -1104,6 +1132,25 @@ jobs:
         with:
           name: browser-evidence-${{ matrix.edition.slug }}-run${{ github.run_id }}-a${{ github.run_attempt }}
           path: e2e/test-results
+
+      # The ISO, its round-trip copy and the guest overlay must coexist. When
+      # they will not, say so before the run dies with ENOSPC writing the
+      # Actions worker log, which leaves no diagnostics (#447).
+      - name: check free disk for the strict guest
+        if: ${{ always() && !cancelled() && github.event.inputs.runner != 'karnataka-gpu' && github.event.inputs.strict_roundtrip_test == 'true' }}
+        timeout-minutes: 5
+        env:
+          SLUG: ${{ matrix.edition.slug }}
+        run: |
+          df -h / "$RUNNER_TEMP"
+          iso="$RUNNER_TEMP/$SLUG.iso"
+          [ -f "$iso" ] || exit 0
+          iso_kb=$(( $(stat -c%s "$iso") / 1024 ))
+          free_kb=$(df --output=avail -k "$RUNNER_TEMP" | tail -1)
+          need_kb=$(( iso_kb * 2 + 6 * 1024 * 1024 ))
+          if [ "$free_kb" -lt "$need_kb" ]; then
+            echo "::warning::only $((free_kb / 1048576)) GiB free for a $((iso_kb / 1048576)) GiB ISO (want about $((need_kb / 1048576)) GiB for round trip plus guest overlay); this cell may hit ENOSPC on a hosted runner. Re-run with runner=karnataka-gpu (#447)."
+          fi
 
       - name: verify ISO artifact round trip
         id: iso-roundtrip
@@ -1351,8 +1398,52 @@ jobs:
             echo "just was never installed in this job; nothing was created"
           fi
 
+  worker-test:
+    # Relay logic (worker/cors-shim.js) ships to relay.tunaos.org from the
+    # deploy job; run its unit tests first. Not gated on `changes`: ~1s of
+    # node --test, and deploy must never depend on a skipped job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+
+      - name: relay unit tests (worker/cors-shim.test.js)
+        working-directory: worker
+        run: npm test
+
+  # Report-only copy-paste detector (#553): lists jscpd clones that have a side
+  # in a file this pull request changed, in the job log and step summary. It
+  # never fails and is not a required check, because clone counts move whenever
+  # code moves. Configuration is .jscpd.json; logic is scripts/clone-report.py.
+  clone-report:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+      - name: install just
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends just
+      - name: report clones touching this change
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: just clone-report
+
   deploy:
-    needs: [e2e, wasm]
+    needs: [e2e, wasm, worker-test]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1368,30 +1459,35 @@ jobs:
           name: engine
           path: app/public/
 
-      # Prebuilt ISO links and TunaOS Media Writer releases for the one-click
-      # download view, read from their published sources now rather than
-      # committed (an unreadable source only removes that route).
+      # TunaOS Media Writer releases for the one-click download view, read from
+      # the release list now rather than committed (unreadable: no app route).
       - name: generate downloads.json
         timeout-minutes: 3
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/generate-downloads.py --out app/public/downloads.json
 
+      # wrangler and every package under it come from app/package-lock.json
+      # and worker/package-lock.json. Nothing is resolved from the npm
+      # registry at deploy time, and the install step holds no secret.
+      - name: install locked wrangler
+        run: |
+          npm ci --prefix app
+          npm ci --prefix worker
+
       - name: deploy app (iso.tunaos.org)
-        uses: cloudflare/wrangler-action@v4.1.3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: app
-          wranglerVersion: "4"
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler deploy
 
       - name: deploy relay (relay.tunaos.org)
-        uses: cloudflare/wrangler-action@v4.1.3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: worker
-          wranglerVersion: "4"
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler deploy
 
       # A wrangler exit 0 only means the Cloudflare API accepted an upload.
       # Fetch production the way a browser does and fail the run if the app is

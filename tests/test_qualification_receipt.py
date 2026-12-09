@@ -87,15 +87,8 @@ def harness_dir(tmp_path, plain=None, luks=None, skip=()):
 def build(tmp_path, *, plain=None, luks=None, skip=(), bind=None, env=None, mode="both", diagnostic="false"):
     return receipt_mod.build_receipt(
         harness_output=harness_dir(tmp_path, plain, luks, skip), binding=bind or binding(),
-        workflow_text=CI_YML.read_text(), slug=SLUG, install_mode=mode, diagnostic_unqualified=diagnostic,
+        slug=SLUG, install_mode=mode, diagnostic_unqualified=diagnostic,
         environ=env or environ(), qualified_at=NOW)
-
-
-def pinned():
-    wf = yaml.safe_load(CI_YML.read_text())
-    step = next(s for s in wf["jobs"]["full-matrix"]["steps"]
-                if s.get("with", {}).get("path") == "tunaos-e2e-current")
-    return step["with"]["ref"]
 
 
 def test_builds_the_contract_receipt_from_both_legs(tmp_path):
@@ -110,24 +103,41 @@ def test_builds_the_contract_receipt_from_both_legs(tmp_path):
         "producer": {"repository": "tuna-os/iso-builder", "workflow": ".github/workflows/ci.yml",
                      "ref": "refs/heads/main", "sha": SHA, "runId": 4242, "runAttempt": 2,
                      "isoArtifactName": f"iso-{SLUG}-run4242-a2", "isoArtifactId": 777},
-        "harness": {"repository": "tuna-os/tunaOS", "revision": pinned()},
+        "harness": {"repository": "tuna-os/iso-builder", "revision": SHA},
         "inputs": {"source": SOURCE, "overlay": digest("overlay"), "installer": digest("installer"),
                    "engine": digest("engine")},
         "modes": {"plain": fragment("plain"), "luks": fragment("luks")},
     }
 
 
-def test_harness_revision_is_the_ci_yml_strict_pin():
-    assert receipt_mod.pinned_harness_revision(CI_YML.read_text()) == pinned()
-    assert re.fullmatch(r"[0-9a-f]{40}", pinned())
+def test_the_harness_is_this_repository_at_the_producer_commit(tmp_path):
+    """harness/ ships with the producer (moved from tunaOS 371bd482, tunaOS#5078)."""
+    receipt = build(tmp_path)
+    assert receipt["harness"] == {"repository": "tuna-os/iso-builder", "revision": SHA}
+    assert (ROOT / "harness/scripts/iso-e2e.sh").is_file()
 
 
-def test_harness_checkout_must_match_the_pin(tmp_path):
-    with pytest.raises(receipt_mod.ReceiptError, match="harness checkout"):
+@pytest.mark.parametrize("harness", [
+    {"repository": "tuna-os/tunaOS", "revision": SHA},
+    {"repository": "tuna-os/iso-builder", "revision": "d" * 40},
+])
+def test_validate_receipt_refuses_a_harness_other_than_the_producer_commit(tmp_path, harness):
+    receipt = build(tmp_path)
+    receipt["harness"] = harness
+    with pytest.raises(receipt_mod.ReceiptError, match="harness must be tuna-os/iso-builder"):
+        receipt_mod.validate_receipt(receipt)
+
+
+def test_harness_checkout_must_be_the_producer_commit(tmp_path):
+    with pytest.raises(receipt_mod.ReceiptError, match="checkout holding harness/"):
         receipt_mod.build_receipt(
-            harness_output=harness_dir(tmp_path), binding=binding(), workflow_text=CI_YML.read_text(),
+            harness_output=harness_dir(tmp_path), binding=binding(),
             slug=SLUG, install_mode="both", diagnostic_unqualified="false", environ=environ(),
             qualified_at=NOW, harness_checkout_revision="d" * 40)
+    assert receipt_mod.build_receipt(
+        harness_output=harness_dir(tmp_path), binding=binding(),
+        slug=SLUG, install_mode="both", diagnostic_unqualified="false", environ=environ(),
+        qualified_at=NOW, harness_checkout_revision=SHA)["harness"]["revision"] == SHA
 
 
 @pytest.mark.parametrize("mode", ["plain", "luks"])
@@ -296,7 +306,7 @@ def renamed_build(tmp_path, imgref=RENAMED_IMAGE, catalog=RENAMED_CATALOG):
     bind["target"].update(image="tuna-os/fish-sid:kde", slug=RENAMED_SLUG)
     plain, luks = ({**fragment(m), "target_imgref": imgref} for m in ("plain", "luks"))
     return receipt_mod.build_receipt(
-        harness_output=harness_dir(tmp_path, plain, luks), binding=bind, workflow_text=CI_YML.read_text(),
+        harness_output=harness_dir(tmp_path, plain, luks), binding=bind,
         slug=RENAMED_SLUG, install_mode="both", diagnostic_unqualified="false", environ=environ(),
         qualified_at=NOW, catalog=catalog)
 
@@ -326,6 +336,44 @@ def test_validate_receipt_refuses_a_target_image_other_than_the_published_one(tm
         receipt_mod.validate_receipt(receipt, RENAMED_CATALOG)
 
 
+# e2e/editions.json gives some refs a shorter slug than <variant>-<flavor>, to
+# keep the strict harness socket path under 107 bytes.
+SHORT_SLUG = "bonito-rawhide-hwe"
+SHORT_IMAGE = "ghcr.io/tuna-os/bonito:gnome-hwe-rawhide"
+SHORT_CATALOG = {"targets": [{"targetKey": "bonito-rawhide:gnome-hwe:linux/amd64",
+                              "publication": {"ref": SHORT_IMAGE}}]}
+
+
+def short_slug_build(tmp_path, slug=SHORT_SLUG):
+    bind = binding()
+    bind["producer"]["artifactName"] = f"iso-{slug}-run{RUN_ID}-a{ATTEMPT}"
+    bind["target"].update(image="tuna-os/bonito-rawhide:gnome-hwe", slug=slug)
+    plain, luks = ({**fragment(m), "target_imgref": SHORT_IMAGE} for m in ("plain", "luks"))
+    return receipt_mod.build_receipt(
+        harness_output=harness_dir(tmp_path, plain, luks), binding=bind,
+        slug=slug, install_mode="both", diagnostic_unqualified="false", environ=environ(),
+        qualified_at=NOW, catalog=SHORT_CATALOG)
+
+
+def test_the_short_slug_editions_json_declares_builds_and_validates(tmp_path):
+    assert SHORT_SLUG in receipt_mod.edition_slugs("bonito-rawhide", "gnome-hwe")
+    receipt = short_slug_build(tmp_path)
+    assert receipt["producer"]["isoArtifactName"] == f"iso-{SHORT_SLUG}-run4242-a2"
+    receipt_mod.validate_receipt(receipt, SHORT_CATALOG)
+
+
+def test_a_short_slug_declared_for_another_ref_is_refused(tmp_path):
+    with pytest.raises(receipt_mod.ReceiptError, match="slug"):
+        short_slug_build(tmp_path, slug="bonito-rawhide-gnome")
+
+
+def test_validate_receipt_refuses_an_artifact_name_with_an_undeclared_slug(tmp_path):
+    receipt = short_slug_build(tmp_path)
+    receipt["producer"]["isoArtifactName"] = "iso-bonito-rawhide-kde-run4242-a2"
+    with pytest.raises(receipt_mod.ReceiptError, match="isoArtifactName"):
+        receipt_mod.validate_receipt(receipt, SHORT_CATALOG)
+
+
 def test_the_committed_catalog_names_each_published_image():
     assert receipt_mod.published_image("bonito", "kde") == IMAGE
     assert receipt_mod.published_image("flounder-sid", "gnome") == "ghcr.io/tuna-os/flounder:gnome-sid"
@@ -337,7 +385,7 @@ def run_cli(tmp_path, env, mode="both", diagnostic="false"):
     bind.write_text(json.dumps(binding()))
     harness_dir(tmp_path)
     r = subprocess.run([sys.executable, str(SCRIPT), "--harness-output", str(tmp_path / f"luks-verify-{SLUG}"),
-                        "--binding", str(bind), "--workflow", str(CI_YML), "--slug", SLUG,
+                        "--binding", str(bind), "--slug", SLUG,
                         "--install-mode", mode, "--diagnostic-unqualified", diagnostic, "--out", str(out)],
                        env={**{k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}, **env},
                        text=True, capture_output=True)

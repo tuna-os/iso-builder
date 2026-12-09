@@ -433,7 +433,9 @@ def test_gpu_runner_input_defaults_to_hosted_and_preflights_only_on_karnataka():
     assert pre['run'] == 'just gpu-host-preflight'
     just = next(step for step in steps if step.get('name') == 'install pinned just without apt')
     # The preflight is a just recipe, and the karnataka runner image has no just.
-    assert steps.index(just) == 1 and steps.index(pre) == 2, 'install just, then preflight before any build work'
+    mirror = next(step for step in steps if step.get('name') == 'use a reachable Ubuntu mirror (karnataka-gpu only)')
+    # just first, then the apt mirror fallback, then the preflight, all before any build work.
+    assert [steps.index(just), steps.index(mirror), steps.index(pre)] == [1, 2, 3], 'install just, fix mirror, then preflight before any build work'
 
 
 def test_gpu_preflight_provisions_mikefarah_yq_for_the_guest_harness():
@@ -464,6 +466,22 @@ def test_gpu_preflight_builds_a_pinned_current_qemu_for_the_virtio_gpu_stall():
     assert 'QEMU_SHA256=' in script and 'sha256sum -c' in script
     assert 'VIRGL_COMMIT=' in script and 'rev-parse HEAD' in script
     assert '/opt/tunaos-qemu' in script
+
+
+def test_gpu_qemu_runs_virtio_gpu_bhs_on_the_main_loop_only():
+    """tunaOS#4768: a vCPU thread polled qemu_aio_context during synchronous pflash I/O and ran
+    virtio-gpu's BHs; virglrenderer's eglMakeCurrent failed there (EGL_BAD_ACCESS) and the
+    niri / EL10 XFCE display froze. yellowfin-xfce run 44760338726 with the patch: 0 errors.
+
+    Falsification: drop the patch step, leave a BH in qemu_get_aio_context(), or skip the
+    build when an unpatched QEMU is cached without a matching stamp, and this fails.
+    """
+    script = (ROOT / 'scripts/build-gpu-qemu.sh').read_text()
+    assert 'patch -p1 --forward <"$patch"' in script
+    assert '.build-stamp' in script and 'sha256sum "$patch"' in script
+    patch = (ROOT / 'scripts/virtio-gpu-main-loop-bh.patch').read_text()
+    added = [l for l in patch.splitlines() if l.startswith('+') and 'aio_bh_new' in l]
+    assert len(added) == 3 and all('iohandler_get_aio_context()' in l for l in added)
 
 
 def test_strict_reuse_can_run_the_guest_on_karnataka_with_the_gpu_preflight():

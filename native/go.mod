@@ -1,13 +1,16 @@
 module github.com/tuna-os/iso-builder/native
 
-go 1.26.3
+go 1.27.4
 
 require (
-	fyne.io/fyne/v2 v2.8.2
-	github.com/tuna-os/tacklebox v0.1.1-0.20261117010920-26db84ddaf58
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.62.0
+	fyne.io/fyne/v2 v2.8.4
+	github.com/tuna-os/iso-builder/safedrives v0.0.0
+	github.com/tuna-os/tacklebox v0.2.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.63.0
 )
+
+replace github.com/tuna-os/iso-builder/safedrives => ../safedrives
 
 require (
 	fyne.io/systray v1.12.3-0.20260810170012-af4e8e793ec4 // indirect
@@ -17,7 +20,7 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.2.0 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
-	github.com/fyne-io/gl-js v0.2.1-0.20260315212741-029c47fd27e8 // indirect
+	github.com/fyne-io/gl-js v0.2.1-0.20261121122654-840fe93a293a // indirect
 	github.com/fyne-io/glfw-js v0.4.0 // indirect
 	github.com/fyne-io/image v0.1.1 // indirect
 	github.com/fyne-io/oksvg v0.2.1-0.20260918172519-a9af55fa95d9 // indirect
@@ -39,7 +42,7 @@ require (
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
 	github.com/stretchr/testify v1.11.1 // indirect
 	github.com/yuin/goldmark v1.8.2 // indirect
-	golang.org/x/image v0.24.0 // indirect
+	golang.org/x/image v0.43.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
