@@ -1101,12 +1101,19 @@ def verify_summary(screen, mode, source_ref, target_disk=TARGET_DISK):
         raise Unverified('summary erase warning does not uniquely match the intended target')
     # The raw crop supplies exact device proof when full-frame thresholding
     # corrupts slash glyphs. Its original-pixel text must agree in full.
+    # The crop's slashes get the same relaxation as the target card
+    # (marlin:pantheon, iso-builder run 47568465089: the crop read
+    # "/devivda"); every other character must still match.
     rows = screen.summary_warning()
-    if len(rows) != 1 or rows[0][0] != warning:
+    if len(rows) != 1 or not (rows[0][0] == warning
+                              or _slash_misread(warning).fullmatch(rows[0][0])):
         raise Unverified('summary erase warning does not exactly match the intended target')
     box = rows[0][1]
+    # The right edge follows the font: Adwaita measured 420-446, Ubuntu's
+    # 405 (grouper:gnome, run 42274770358), and marlin:pantheon's 354
+    # (run 47568465089, the whole sentence read).
     if not (len(box) == 4 and 0 <= box[0] <= 10 and 3 <= box[1] <= 13
-            and 370 <= box[2] <= 446 and 17 <= box[3] <= 27
+            and 345 <= box[2] <= 446 and 17 <= box[3] <= 27
             and 10 <= box[3]-box[1] <= 20):
         raise Unverified('summary erase warning geometry is unverified')
     # Independent full-frame mode observation must agree with the card crop.
