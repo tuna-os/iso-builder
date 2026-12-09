@@ -261,7 +261,7 @@ func bootHelperVM(drivePath string, onLine func(string)) (client *ssh.Client, cl
 func helperVMArgs(vmDisk, seedISO, rawDrive string, sshPort, vncDisplay int) []string {
 	return []string{
 		"-machine", "q35",
-		"-cpu", "max", // TCG default (qemu64) lacks x86-64-v3, which both the guest OS and the tacklebox binary itself need — see native/README.md
+		"-cpu", "max", // TCG default (qemu64) lacks x86-64-v3, which both the guest OS and the tacklebox binary itself need; see native/README.md
 		"-m", "4096",
 		"-smp", "2",
 		"-drive", "if=virtio,file=" + vmDisk + ",format=qcow2",
