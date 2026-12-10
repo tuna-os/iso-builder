@@ -2154,6 +2154,13 @@ def test_pantheon_summary_with_a_16px_heading_and_narrower_fonts_is_verified():
 @pytest.mark.parametrize('bad', ['shifted-summary', 'other-image', 'wrong-warning-device', 'tall-warning'])
 def test_pantheon_summary_keeps_its_refusals(bad):
     screen, data, cards = pantheon_summary()
+    # The capture shows XFS on an Ubuntu base; the installer now draws btrfs.
+    # Without this swap every case below is refused for the filesystem alone.
+    cards['Filesystem'][1] = ('btrfs', cards['Filesystem'][1][1])
+    if bad != 'shifted-summary':
+        # Control: the unmodified summary verifies, so each refusal is its own.
+        driver.verify_summary(screen, 'plain', data['sourceRef'])
+        screen._summary_verified = False
     if bad == 'shifted-summary':
         screen.rows = [(t, (b[0], b[1]+12, b[2], b[3]+12)) if t == 'Summary' else (t, b) for t, b in screen.rows]
         with pytest.raises(driver.Unverified):
