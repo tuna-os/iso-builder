@@ -912,6 +912,20 @@ E2E_SERIAL_ARGS=(
 	-serial chardev:e2eserial
 )
 
+# Every guest boot carries the system credential tunaos.e2e. Since tunaOS
+# 23df1509f (tunaOS#5193) the image runs its CI-only checks unit,
+# tunaos-e2e-runtime-checks.service (ConditionCredential=|tunaos.e2e), only
+# on a boot that has it. That unit prints the TUNAOS_INSTALL_CHECKS_* block
+# harvest_install_checks reads and the TUNAOS_IMAGE_IDENTITY / TUNAOS_BOOT_ID
+# lines the strict plain leg needs on serial (published media ship no SSH).
+# The harness moved here from tunaOS 371bd482, two days before that change,
+# so no boot had it: the strict plain leg booted to the desktop and then
+# failed "identity absent from serial" (iso-builder run 48433823821). A
+# credential is not a kernel argument or a GRUB edit, so the boot stays
+# unmodified; only a hypervisor sets SMBIOS credentials, so a user's boot
+# never has it.
+E2E_CREDENTIAL_ARGS=(-smbios "type=11,value=io.systemd.credential:tunaos.e2e=1")
+
 # Candidate UART is a local control channel owned by this QEMU invocation.
 # QEMU records boot output even before the authenticated client attaches.
 if [[ "${TUNAOS_XFCE_CANDIDATE:-0}" == 1 ]]; then
@@ -1450,6 +1464,7 @@ boot_live_iso() {
 	reset_qemu_sockets
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-iso-e2e" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
@@ -2462,7 +2477,7 @@ run_install_generic() {
 	e2e_phase "Booting installed disk (TPM auto-unlock), expecting a login prompt..."
 	# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
 	reset_qemu_sockets
-	"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+	"$QEMU" -smbios type=1,product=tunaos-countme-disabled "${E2E_CREDENTIAL_ARGS[@]}" -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
 		-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 		${TPM_ARGS} \
 		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
@@ -3228,7 +3243,7 @@ EOF
 			INSTALLED_HOSTFWD=",hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22"
 
 		# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
-		"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+		"$QEMU" -smbios type=1,product=tunaos-countme-disabled "${E2E_CREDENTIAL_ARGS[@]}" -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
 			-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 			${TPM_ARGS} \
 			-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
@@ -3465,7 +3480,7 @@ EOF
 			# TPM auto-unlock gate uses.
 			reset_qemu_sockets
 			# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
-			"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+			"$QEMU" -smbios type=1,product=tunaos-countme-disabled "${E2E_CREDENTIAL_ARGS[@]}" -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
 				-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 				${TPM_ARGS} \
 				-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
@@ -3530,6 +3545,7 @@ EOF
 	reset_qemu_sockets
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-iso-e2e-installed" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
@@ -3867,6 +3883,7 @@ strict_launch_installed() {
 	# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless swtpm runs)
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-strict-offline-gui" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
@@ -4515,6 +4532,11 @@ verify_strict_installed_boot() {
 		fi
 		if [[ "$identity" == "ok" ]]; then
 			cp -f "$SERIAL_LOG" "$installed_log"
+		else
+			# Keep the failed boot's serial under its own name: installed_log
+			# stays absent so no later gate can read it, and the next leg's
+			# live boot reuses SERIAL_LOG (run 48433823821 lost it this way).
+			cp -f "$SERIAL_LOG" "${OUTPUT_DIR}/strict-${mode}-installed-failed-serial.log" 2>/dev/null || true
 		fi
 		if [[ "$boot_failure" -ne 0 ]]; then
 			return 4
@@ -4678,6 +4700,8 @@ verify_strict_installed_boot() {
 		fi
 		if [[ "$widentity" == "ok" ]]; then
 			cp -f "$SERIAL_LOG" "${OUTPUT_DIR}/strict-${mode}-warm-serial.log"
+		else
+			cp -f "$SERIAL_LOG" "${OUTPUT_DIR}/strict-${mode}-warm-failed-serial.log" 2>/dev/null || true
 		fi
 		if [[ "$wcontract" != "ok" ]]; then
 			echo "ERROR: strict warm boot (${mode}): desktop contract ${wcontract}" >&2
@@ -5126,6 +5150,7 @@ boot_disk_image() {
 	reset_qemu_sockets
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-disk-e2e" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
