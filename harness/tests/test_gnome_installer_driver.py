@@ -2142,6 +2142,11 @@ def test_pantheon_summary_with_a_16px_heading_and_narrower_fonts_is_verified():
     screen, data, cards = pantheon_summary()
     assert screen.summary_heading() == (519, 168, 759, 189)
     assert cards['Image'][1][0] == 'ghcr.io/tuna-os/gumard:pantheon'
+    # The capture predates the btrfs default (iso-builder#727): it shows XFS on
+    # an Ubuntu base. This test is about layout, so swap in the label the
+    # installer now draws; the box is unchanged.
+    assert cards['Filesystem'][1][0] == 'XFS'
+    cards['Filesystem'][1] = ('btrfs', cards['Filesystem'][1][1])
     driver.verify_summary(screen, 'plain', data['sourceRef'])
     assert screen._summary_verified
 
@@ -2225,11 +2230,11 @@ def test_the_anchored_subtitle_still_refuses_anything_but_one_row_under_the_acti
 
 def marlin_pantheon_summary_cards():
     """iso-builder run 47553136789, plain leg, frame 04: the summary page was
-    right (/dev/vda (64 GiB), XFS, No encryption, ghcr.io/tuna-os/marlin:pantheon)
+    right (/dev/vda (64 GiB), btrfs, No encryption, ghcr.io/tuna-os/marlin:pantheon)
     and the target subtitle was read as "Idevivda (64 GiB)"."""
     return {
         'Target disk': [('Target disk', (12, 19, 200, 58)), ('Idevivda (64 GiB)', (12, 69, 258, 99))],
-        'Filesystem': [('Filesystem', (14, 19, 192, 58)), ('XFS', (15, 72, 68, 96))],
+        'Filesystem': [('Filesystem', (14, 19, 192, 58)), ('btrfs', (15, 72, 68, 96))],
         'Encryption': [('Encryption', (14, 19, 193, 58)), ('No encryption', (14, 72, 211, 102))],
         'Image': [('Image', (14, 20, 115, 58)), ('ghcr.io/tuna-os/marlin:pantheon', (13, 72, 468, 102))],
     }
@@ -2278,3 +2283,28 @@ def test_only_the_slash_positions_relax_on_the_warning(read):
     with pytest.raises(driver.Unverified, match='erase warning does not exactly match'):
         driver.verify_summary(screen, 'plain', SOURCE_REF)
     assert not screen._summary_verified
+
+
+def test_el10_variants_match_the_catalog():
+    import tomllib
+    toml = tomllib.loads((Path(__file__).parents[1] / 'tunaos.toml').read_text())
+    el10 = {name for name, row in toml['tuna_rollout'].items()
+            if row.get('package_target') == 'el10'}
+    assert driver.EL10_VARIANTS == el10
+
+
+@pytest.mark.parametrize('ref,label', [
+    ('ghcr.io/tuna-os/marlin:pantheon', 'btrfs'),
+    ('ghcr.io/tuna-os/yellowfin:gnome', 'XFS'),
+    ('localhost/skipjack:kde', 'XFS'),
+    ('ghcr.io/tuna-os/albacore@sha256:' + '0' * 64, 'XFS'),
+    ('ghcr.io/tuna-os/bonito:gnome', 'btrfs')])
+def test_the_expected_filesystem_follows_the_base(ref, label):
+    assert driver.expected_filesystem(ref) == label
+
+
+def test_a_non_el_target_refuses_xfs():
+    cards = marlin_pantheon_summary_cards()
+    cards['Filesystem'][1] = ('XFS', cards['Filesystem'][1][1])
+    with pytest.raises(driver.Unverified, match='does not exactly match'):
+        driver.verify_summary_cards(cards, 'plain', 'ghcr.io/tuna-os/marlin:pantheon')

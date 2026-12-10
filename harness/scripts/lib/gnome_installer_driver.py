@@ -1082,6 +1082,20 @@ def _slash_misread(value):
     return re.compile(''.join('[/Iil|1]' if ch == '/' else re.escape(ch) for ch in value))
 
 
+# The root filesystem the installer defaults to follows the target's base:
+# btrfs on every non-EL base, XFS only on EL10 (owner ruling 2026-11-22,
+# iso-builder#727, installer default tuna-os/installer#542). These are the
+# variants whose catalog package_target is "el10"; a test keeps the set equal
+# to harness/tunaos.toml.
+EL10_VARIANTS = frozenset({'yellowfin', 'albacore', 'skipjack'})
+
+
+def expected_filesystem(source_ref):
+    """The summary-card filesystem label for the variant named by source_ref."""
+    name = re.split(r'[:@]', source_ref.rsplit('/', 1)[-1], maxsplit=1)[0]
+    return 'XFS' if name in EL10_VARIANTS else 'btrfs'
+
+
 def verify_summary_cards(cards, mode, source_ref, target_disk=TARGET_DISK):
     """Exactly associate every destructive choice with the bound media source."""
     if (mode not in ('plain', 'luks')
@@ -1089,7 +1103,7 @@ def verify_summary_cards(cards, mode, source_ref, target_disk=TARGET_DISK):
             or not isinstance(source_ref, str)
             or not IMAGE_REFERENCE.fullmatch(source_ref)):
         raise Unverified('invalid summary card contract')
-    expected = {'Target disk': target_disk, 'Filesystem': 'XFS',
+    expected = {'Target disk': target_disk, 'Filesystem': expected_filesystem(source_ref),
                 'Encryption': 'No encryption' if mode == 'plain' else 'Passphrase',
                 'Image': source_ref}
     for label, value in expected.items():
