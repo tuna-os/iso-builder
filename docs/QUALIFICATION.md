@@ -59,7 +59,7 @@ Issue #270 still needs these steps:
 The benchmark (`benchmark=true`) uses three cold profiles. It does not prove warm reuse.
 
 A maintainer must review and approve deployment. A merge to main automatically
-deploys the app and relay. Public download routes, R2 publication, retention and existing objects stay intact.
+deploys the app and relay. Public download routes and existing objects stay intact; no workflow publishes ISOs to R2.
 
 Admission timestamps use UTC whole seconds (`YYYY-MM-DDTHH:MM:SSZ`), as the
 strict harness emits. Both consumers reject dates that are invalid and strings
@@ -128,8 +128,8 @@ receipt.
 The existing `ci.yml` route accepts `run_full=true`, `pair=true` and one
 `only=<slug>`. A new six-build campaign needs explicit resource authorization
 after source tests and review; this protocol is not that authorization.
-The plan refuses `pair` with `benchmark`, `keep_iso`, `retain_candidate`,
-`retain_iso_artifact` or `strict_roundtrip_test`. Pair mode is **build-only**:
+The plan refuses `pair` with `benchmark`, `retain_iso_artifact` or
+`strict_roundtrip_test`. Pair mode is **build-only**:
 no installation guest, retained ISO copy, registry fallback, or qualification
 promotion. It does not change production admission or catalog authority.
 
@@ -317,7 +317,7 @@ gh workflow run ci.yml -f run_full=true -f only=skipjack-gnome -f diagnostic_unq
 ```
 
 - The input is off by default. It needs `only=`. The plan rejects an empty
-  `only`, `keep_iso`, and a run without `run_full`.
+  `only` and a run without `run_full`.
 - `ci.yml` sets `DIAGNOSTIC_ALLOW_UNQUALIFIED=1` and `DIAGNOSTIC_TARGET=<image>`
   on the `@full` build step only. The spec stops if `DIAGNOSTIC_TARGET` is not the
   image it builds.
@@ -329,7 +329,6 @@ gh workflow run ci.yml -f run_full=true -f only=skipjack-gnome -f diagnostic_unq
 - Each evidence file sets `qualification` to `diagnostic-unqualified`. It also
   holds a `diagnosticUnqualified` block with label, image, platform and gate
   reason. A diagnostic file is not a qualification and never says `qualified`.
-  The scripts for R2 retention accept only `not-assessed`, so they reject it.
 - The snapshot holds the registry digests from its generation date. The engine
   builds the pinned platform manifest and gets it by digest (tacklebox#452).
   Before that change, it resolved the tag and refused a moved tag. The first

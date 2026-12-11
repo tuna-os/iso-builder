@@ -110,9 +110,8 @@ npx playwright test --grep-invert @full        # Runs UI & inspect network flow
 ### Retained same-byte strict guest observations
 
 CI's opt-in `strict_roundtrip_test` route needs `run_full=true`,
-`retain_iso_artifact=true`, `keep_iso=false`, `retain_candidate=false`,
-`benchmark=false`, `pair=false` and exactly one `only=` cell. Its
-`strict_install_mode` choice applies **only** to this route:
+`retain_iso_artifact=true`, `benchmark=false`, `pair=false` and exactly one
+`only=` cell. Its `strict_install_mode` choice applies **only** to this route:
 
 | Strict install mode | `diagnostic_unqualified` | `only=` | Evidence scope |
 |---|---|---|---|
@@ -126,8 +125,7 @@ For example, dispatch an observed plain run with:
 gh workflow run ci.yml \
   -f run_full=true -f only=skipjack-gnome -f retain_iso_artifact=true \
   -f strict_roundtrip_test=true -f strict_install_mode=plain \
-  -f diagnostic_unqualified=false -f keep_iso=false \
-  -f retain_candidate=false -f benchmark=false -f pair=false
+  -f diagnostic_unqualified=false -f benchmark=false -f pair=false
 ```
 
 For diagnostic LUKS, use `strict_install_mode=luks` and

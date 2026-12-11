@@ -144,8 +144,7 @@ test.describe("bounded strict-observed admission", () => {
     TBOX_E2E_STRICT_OBSERVED: "1", TBOX_E2E_FULL: "1",
     STRICT_ROUNDTRIP_TEST: "true", STRICT_INSTALL_MODE: "plain",
     DIAGNOSTIC_UNQUALIFIED: "false", RETAIN_ISO_ARTIFACT: "true",
-    ONLY: "skipjack-gnome", BENCHMARK: "false", KEEP_ISO: "false",
-    RETAIN_CANDIDATE: "false", PAIR: "false",
+    ONLY: "skipjack-gnome", BENCHMARK: "false", PAIR: "false",
   };
   const want = { image: IMAGE, platform: PLATFORM };
   const observedGrant = () => strictObservedGrantFromEnv(env, want);

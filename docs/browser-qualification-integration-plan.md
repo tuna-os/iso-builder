@@ -22,11 +22,12 @@ frontend revisions that you select for a run.
 1. The GitHub connector supports reads and failed-job reruns, but no workflow dispatch.
    A rerun cannot supply new dispatch inputs. Do not substitute a push, rerun,
    or production deployment for dispatch.
-2. `keep_iso=true` still publishes to R2 only after guest verification succeeds.
-   `retain_iso_artifact=true` now preserves a bounded, hash-verified artifact
-   after the browser build, including guest failure. The opt-in
-   `strict_roundtrip_test=true` path reconstructs those same-run bytes and runs
-   the current strict harness without R2 or a cross-repository artifact credential.
+2. No workflow publishes an ISO; ISOs are downloadable from GHCR only, and no
+   workflow uses R2. `retain_iso_artifact=true` preserves a bounded,
+   hash-verified GitHub Actions artifact after the browser build, including
+   guest failure. The opt-in `strict_roundtrip_test=true` path reconstructs
+   those same-run bytes and runs the current strict harness without a
+   cross-repository artifact credential.
 3. The default workflow does not set strict identities for the media. This path
    reads source, overlay, engine, and installer IDs from receipts in the media.
    It compares source and overlay IDs with browser observations. It passes
@@ -41,13 +42,12 @@ Workflow: `tuna-os/iso-builder/.github/workflows/ci.yml`.
 These inputs select one flagship target on x86:
 
 ```json
-{"run_full":true,"only":"yellowfin-gnome","benchmark":false,"keep_iso":false}
+{"run_full":true,"only":"yellowfin-gnome","benchmark":false}
 ```
 
 This selects `tuna-os/yellowfin:gnome`, `linux/amd64/v2`.
 It does not pin the mutable image tags or preserve a failed candidate.
-The valid input `keep_iso=true` publishes to R2 after successful guest verification.
-It does not provide failure-safe retention. Do not describe it as a retention-only switch.
+Add `retain_iso_artifact=true` to keep the built ISO as a GitHub Actions artifact.
 
 Do not leave `only` blank: that selects every edition in `e2e/editions.json`.
 Upstream reference cells use `qualify=false`. They prove no offline GUI parity for
@@ -57,21 +57,19 @@ the [pair protocol](QUALIFICATION.md#coldwarm-pair-protocol). This review dispat
 
 ## Integration stages
 
-[Candidate retention](candidate-retention.md) describes the opt-in draft for bounded retention.
+[ISO artifact retention](candidate-retention.md) describes the opt-in bounded retention.
 The producer and strict qualification stages below remain proposals.
 
 ### A. Preserve and bind a single candidate
 
-Keep candidate retention opt-in, false by default and independent of `keep_iso`.
-Review the storage destination, access, quota and expiry before use.
-This repository does not store multi-GB ISOs in Actions artifacts.
-Do not silently switch to artifacts or move the R2 publisher before the gate.
-Do not write release paths, latest pointers, or existing object keys.
+Keep retention opt-in and false by default. The destination is a GitHub
+Actions artifact of the same run (`retain_iso_artifact`), with retention days
+from 1 to 90. Do not write release paths or latest pointers.
 
-Use an approved destination and a unique key for the run ID, `run-attempt`, edition and sample.
-Refuse overwrite. Preserve the exact bytes exported from the browser even after a failure in strict qualification.
-Hash before and after retention. Independently verify the remote artifact identity and bind it to the receipt.
-Equal R2 sizes do not verify checksums.
+Name the artifact by run ID, `run-attempt` and edition.
+Preserve the exact bytes exported from the browser even after a failure in strict qualification.
+Hash before and after retention. Independently verify the artifact identity and bind it to the receipt.
+Equal sizes do not verify checksums.
 
 Never retain private keys for SSH, swtpm state, or installed qcow2 disks.
 
@@ -140,7 +138,7 @@ ARM qualification needs separate review of runner support.
 
 Qualification needs successful checks for the producer, browser, live/GUI sessions,
 plain/encrypted installs and installed boots.
-Keep status, R2 cutover and download routes unchanged until the full freshness/admission policy accepts the receipt.
+Keep status, cutover and download routes unchanged until the full freshness/admission policy accepts the receipt.
 
 Measure cold/warm transfers separately. Keep one browser profile with identical immutable inputs.
 Prove that the warm build transfers no complete layers.
@@ -160,28 +158,12 @@ Three fresh profiles or warm boots of the installed system do not prove this.
 - Unit tests must not write to storage, dispatch workflows, publish claims, or change routes.
   Use tiny synthetic files; these provide no boot evidence.
 
-## Bounded retention consent proposal
+## Withdrawn R2 retention proposal
 
-Source inspection found only references to the secret-backed bucket and endpoint.
-It did not verify the bucket name, public access, quota, or account-level lifecycle policy.
-The existing writer uses `browser-iso/<run-id>/<slug>.iso`.
-The reviewed tunaOS `prune-r2.yml` expires `live-isos/` after 14 days and
-`screenshots/` after 60 days, but does not expire `browser-iso/`.
-Verify access before you describe it as private or public.
-
-The proposed consent is for one candidate for Yellowfin GNOME in the existing R2 bucket.
-The caps are 10 GiB for the ISO and 1 MiB for provenance.
-Use `browser-iso/candidates/<run-id>/<run-attempt>/yellowfin-gnome/s1/`.
-Use bounded chunks with conditional writes and a final manifest that combines provenance.
-No overwrites, latest pointers, release links, or access changes.
-
-This proposed cap is not a measured ISO size. Fail without upload if the candidate exceeds it.
-The scope excludes other candidates and repeated uploads.
-
-Seven days is a proposed retention period; the existing code/tools cannot enforce or promise expiry.
-Without separately approved and reviewed cleanup, objects may remain stored and incur charges until removal.
-Do not add an account lifecycle rule or delete objects under this proposal.
-[Candidate retention](candidate-retention.md) describes the opt-in implementation; no storage writes have occurred.
+An earlier proposal retained one Yellowfin GNOME candidate in the org's R2
+bucket. It was implemented as the `retain_candidate` input and later removed
+with the `keep_iso` R2 publisher: no workflow uses R2. The GitHub Actions
+artifact route above replaces it. Removing the routes deleted no stored object.
 
 ## Local producer-observation regression proposal
 
