@@ -41,7 +41,6 @@ def job(tmp_path):
         touch(temp / 'iso-artifact/manifest.json'),
         touch(temp / 'iso-roundtrip/chunk-0'),
         touch(temp / 'iso-roundtrip-result.json'),
-        touch(temp / 'candidate-retention-venv/bin/python'),
         touch(temp / 'pw-profile-777-2/tmp/pw-prof-0/Default/Cache'),
         touch(ws / 'luks-verify-yellowfin-gnome/disk.qcow2', b'q' * 4096),
         touch(ws / 'luks-verify-yellowfin-gnome/swtpm/swtpm.pid'),

@@ -279,12 +279,11 @@ initramfs and EFI files. A successful test does not prove boot or installation.
 The PR e2e job runs this test without the `@full` filter.
 
 A full candidate needs a separate workflow dispatch with `run_full: true`.
-The `only` input selects an edition. `keep_iso: true` uploads the ISO to R2
-only after the guest test succeeds. If that guest test fails, the workflow
-does not retain the ISO for a later test. The guest harness still uses the
-existing pin.
+The `only` input selects an edition. The workflow publishes no ISO: ISOs are
+downloadable from GHCR only. The guest harness still uses the existing pin.
 
-See [candidate retention](candidate-retention.md) for the opt-in path to retain diagnostics.
+See [ISO artifact retention](candidate-retention.md) for the opt-in path that
+keeps a built ISO as a GitHub Actions artifact for diagnosis.
 Strict qualification still needs separate provenance and harness integration.
 
 Run the focused suite from `e2e` with the installed Playwright dependency:

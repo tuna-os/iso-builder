@@ -36,6 +36,11 @@ The harness files did not change. The callers changed:
   producer commit (`GITHUB_SHA`). Receipts made before the move name
   `tuna-os/tunaOS` at the pinned commit.
 
+One change came later: `tunaos.toml` no longer carries
+`iso_delivery.retained_r2_isos` (an empty R2 inventory; iso-builder uses no
+R2). `lib/tunaos_config.py` treats that key as optional, and still validates
+it when a tunaOS config carries it.
+
 ## Tests
 
 `tests/` holds the tunaOS tests that cover these files. The required

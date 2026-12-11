@@ -18,10 +18,8 @@ schema_version = 1
 global_platforms = ["linux/amd64", "linux/arm64"]
 [iso_delivery]
 # Cutover entries remain empty until qualification supplies a current catalog
-# and matching receipts. Keep the retained inventory here, not in generated
-# .github/build-config.yml, so setup-yq cannot discard rollback protection.
+# and matching receipts. iso-builder keeps no R2 inventory: ISOs are on GHCR.
 cutover_targets = []
-retained_r2_isos = []
 
 
 # Optional publishing section (intentionally omitted for owner-neutral forks):

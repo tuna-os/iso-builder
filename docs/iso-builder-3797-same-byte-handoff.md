@@ -4,7 +4,7 @@
 
 This worktree integrates PR #315 (`engine/live-source-receipt`, integration head `2e90c45`) with `origin/main` at `b000857` through an uncommitted merge. It uses `/home/ubuntu/tuna-wt/Finish-IsoMerge`, branch `finish/iso-merge`. This work leaves the in-flight run's `/home/ubuntu/tuna-wt/iso-builder` worktree untouched. The merge keeps main's full-plan and cold/warm pair support, the receipt reader, and the short directory for strict diagnostics.
 
-The workflow accepts this path only with these inputs: `run_full=true`, `only=skipjack-gnome`, `retain_iso_artifact=true`, `diagnostic_unqualified=true`, `benchmark=false`, `keep_iso=false`, and `retain_candidate=false`. It uses an artifact from the same GitHub run. It needs no cross-repository artifact credential or R2. Before the workflow downloads the artifact, it deletes the local ISO. The strict harness uses the ISO that the workflow rebuilds and checks by hash.
+The workflow accepts this path only with these inputs: `run_full=true`, `only=skipjack-gnome`, `retain_iso_artifact=true`, `diagnostic_unqualified=true`, and `benchmark=false`. It uses an artifact from the same GitHub run. It needs no cross-repository artifact credential. Before the workflow downloads the artifact, it deletes the local ISO. The strict harness uses the ISO that the workflow rebuilds and checks by hash.
 
 Before the guest starts, `scripts/prepare-browser-selftest.py` checks the downloaded manifest against this run: repository, source SHA, run ID, try number, target, and measurements. It records the upload action's artifact ID and hashes the restored file. It compares that hash with the browser measurement. The script extracts `live-source.json` and `live-installer-info` from the ISO payloads.
 
@@ -42,5 +42,5 @@ The merge keeps main's full-plan and cold/warm pair changes. The strict route re
 ## Safe dispatch inputs after resources are available
 
 ```json
-{"run_full":true,"only":"skipjack-gnome","benchmark":false,"keep_iso":false,"retain_iso_artifact":true,"diagnostic_unqualified":true,"strict_roundtrip_test":true,"retain_iso_artifact_days":"7"}
+{"run_full":true,"only":"skipjack-gnome","benchmark":false,"retain_iso_artifact":true,"diagnostic_unqualified":true,"strict_roundtrip_test":true,"retain_iso_artifact_days":"7"}
 ```

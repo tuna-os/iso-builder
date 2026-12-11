@@ -40,11 +40,11 @@ name: CI
 
 # Least-privilege default (iso-builder#117): no job here needs to write
 # anything through GITHUB_TOKEN — artifact upload/download uses its own
-# runtime token, R2 publishing uses R2_* secrets, and the deploy job uses
-# CLOUDFLARE_API_TOKEN. Every job only reads its own repo (and, in wasm,
-# public commit metadata from tuna-os/tacklebox via `gh api`), so
-# contents: read covers all of them. Widen per-job with a job-level
-# `permissions:` block if a future job genuinely needs more.
+# runtime token, and the deploy job uses CLOUDFLARE_API_TOKEN. Every job
+# only reads its own repo (and, in wasm, public commit metadata from
+# tuna-os/tacklebox via `gh api`), so contents: read covers all of them.
+# Widen per-job with a job-level `permissions:` block if a future job
+# genuinely needs more.
 permissions:
   contents: read
 
@@ -62,16 +62,8 @@ on:
         description: "Limit full-matrix to edition slugs, comma-separated (e.g. yellowfin-gnome or bluefin-dakota,aurora-stable). Empty = all."
         type: string
         default: ""
-      keep_iso:
-        description: "Publish each built ISO to R2 instead of discarding it (boot testing)"
-        type: boolean
-        default: false
-      retain_candidate:
-        description: "Retain ONE Yellowfin GNOME candidate (max 10 GiB) in existing R2; NO automatic expiry or cleanup"
-        type: boolean
-        default: false
       retain_iso_artifact:
-        description: "Upload the built ISO of the ONE only= cell as a chunked GitHub Actions artifact (no R2, no secrets; sha256 of ISO and each chunk in manifest.json). Needs run_full, exactly one only= slug, benchmark=false, keep_iso=false."
+        description: "Upload the built ISO of the ONE only= cell as a chunked GitHub Actions artifact (no secrets; sha256 of ISO and each chunk in manifest.json). Needs run_full, exactly one only= slug, benchmark=false."
         type: boolean
         default: false
       retain_iso_artifact_days:
@@ -79,7 +71,7 @@ on:
         type: string
         default: "3"
       strict_roundtrip_test:
-        description: "Test exact retained ISO bytes under the strict harness. plain/luks: Skipjack GNOME only, observed plain or diagnostic LUKS, never qualification. both: plain+LUKS on one named qualify linux/amd64 cell; on main it emits an attested qualification receipt. Requires run_full, one only=, retain_iso_artifact; no benchmark or R2."
+        description: "Test exact retained ISO bytes under the strict harness. plain/luks: Skipjack GNOME only, observed plain or diagnostic LUKS, never qualification. both: plain+LUKS on one named qualify linux/amd64 cell; on main it emits an attested qualification receipt. Requires run_full, one only=, retain_iso_artifact; no benchmark."
         type: boolean
         default: false
       strict_install_mode:
@@ -95,7 +87,7 @@ on:
         type: boolean
         default: false
       pair:
-        description: "Run three cold/warm @full pairs per cell (warm reuses the cold profile and OPFS layer cache; fails if warm fetches any complete layer blob). Requires run_full; no benchmark, keep_iso, retain_* or strict_roundtrip_test."
+        description: "Run three cold/warm @full pairs per cell (warm reuses the cold profile and OPFS layer cache; fails if warm fetches any complete layer blob). Requires run_full; no benchmark, retain_iso_artifact or strict_roundtrip_test."
         type: boolean
         default: false
       runner:
@@ -106,7 +98,7 @@ on:
           - karnataka-gpu
         default: github
       diagnostic_unqualified:
-        description: "DIAGNOSTIC ONLY: let the named only= cell build a target the catalog gate marks unqualified. Result is labelled diagnostic-unqualified, never a qualification. Requires only=; refused with keep_iso."
+        description: "DIAGNOSTIC ONLY: let the named only= cell build a target the catalog gate marks unqualified. Result is labelled diagnostic-unqualified, never a qualification. Requires only=."
         type: boolean
         default: false
   schedule:
@@ -569,7 +561,7 @@ jobs:
   # pulls to iterate on one edition is indefensible — the first sweep did
   # exactly that and spent eight cells learning one thing.
   full-plan:
-    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.run_full == 'true' || github.event.inputs.retain_candidate == 'true' || github.event.inputs.retain_iso_artifact == 'true' || github.event.inputs.strict_roundtrip_test == 'true')
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.run_full == 'true' || github.event.inputs.retain_iso_artifact == 'true' || github.event.inputs.strict_roundtrip_test == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -584,11 +576,9 @@ jobs:
       - id: pick
         env:
           ONLY: ${{ github.event.inputs.only }}
-          RETAIN_CANDIDATE: ${{ github.event.inputs.retain_candidate }}
           RUN_FULL: ${{ github.event.inputs.run_full }}
           BENCHMARK: ${{ github.event.inputs.benchmark }}
           PAIR: ${{ github.event.inputs.pair }}
-          KEEP_ISO: ${{ github.event.inputs.keep_iso }}
           DIAGNOSTIC_UNQUALIFIED: ${{ github.event.inputs.diagnostic_unqualified }}
           RETAIN_ISO_ARTIFACT: ${{ github.event.inputs.retain_iso_artifact }}
           STRICT_ROUNDTRIP_TEST: ${{ github.event.inputs.strict_roundtrip_test }}
@@ -662,8 +652,8 @@ jobs:
           PREINSTALLED_BROWSER_DEPS: "true"
         run: just e2e-install
 
-      # Same build as full-matrix's step; strict runs exclude benchmark, pair,
-      # keep_iso and candidate retention, so only the strict inputs vary.
+      # Same build as full-matrix's step; strict runs exclude benchmark and
+      # pair, so only the strict inputs vary.
       - name: build ${{ matrix.edition.ref }} (${{ matrix.edition.base }})
         id: browser-build
         timeout-minutes: 100
@@ -679,8 +669,6 @@ jobs:
           DIAGNOSTIC_UNQUALIFIED: ${{ github.event.inputs.diagnostic_unqualified }}
           RETAIN_ISO_ARTIFACT: ${{ github.event.inputs.retain_iso_artifact }}
           ONLY: ${{ github.event.inputs.only }}
-          KEEP_ISO: ${{ github.event.inputs.keep_iso }}
-          RETAIN_CANDIDATE: ${{ github.event.inputs.retain_candidate }}
           TBOX_E2E_CACHE_MODE: "cold"
           SLUG: ${{ matrix.edition.slug }}
           BENCHMARK: ${{ github.event.inputs.benchmark }}
@@ -810,9 +798,9 @@ jobs:
     # job time.
     # Without the strict guest test, retained-ISO runs need 330 min for the
     # same setup, browser, 25-minute guest check, artifact transfer, and uploads.
-    # Candidate retention keeps its existing 130-minute cap. Cold/warm pairs
-    # run six browser builds (300-minute build step) plus the default 30 min.
-    timeout-minutes: ${{ github.event.inputs.strict_roundtrip_test == 'true' && 360 || github.event.inputs.pair == 'true' && 330 || github.event.inputs.retain_iso_artifact == 'true' && 330 || github.event.inputs.retain_candidate == 'true' && 150 || 125 }}
+    # Cold/warm pairs run six browser builds (300-minute build step) plus the
+    # default 30 min.
+    timeout-minutes: ${{ github.event.inputs.strict_roundtrip_test == 'true' && 360 || github.event.inputs.pair == 'true' && 330 || github.event.inputs.retain_iso_artifact == 'true' && 330 || 125 }}
     strategy:
       # A coverage sweep is worthless if the first red cell cancels the
       # rest — the whole point is learning which bases are broken.
@@ -860,31 +848,6 @@ jobs:
         if: github.event.inputs.runner == 'karnataka-gpu'
         timeout-minutes: 15
         run: just gpu-host-preflight
-
-      - name: preflight opt-in candidate retention
-        if: github.event.inputs.retain_candidate == 'true'
-        timeout-minutes: 5
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: |
-          set -euo pipefail
-          # Test presence only; never print credentials or contact storage here.
-          for name in R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ENDPOINT R2_BUCKET; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Required retention configuration $name is missing"
-              exit 1
-            fi
-          done
-          python3 -m venv "$RUNNER_TEMP/candidate-retention-venv"
-          "$RUNNER_TEMP/candidate-retention-venv/bin/python" -m pip install boto3
-          "$RUNNER_TEMP/candidate-retention-venv/bin/python" - <<'PY'
-          import botocore.session
-          model = botocore.session.get_session().get_service_model('s3')
-          assert 'IfNoneMatch' in model.operation_model('PutObject').input_shape.members, 'conditional PUT support required'
-          PY
 
       # Do NOT add a disk-reclaim step here, and do not move the browser
       # profile to a roomier filesystem. Both were tried and measured, and
@@ -977,8 +940,6 @@ jobs:
           DIAGNOSTIC_UNQUALIFIED: ${{ github.event.inputs.diagnostic_unqualified }}
           RETAIN_ISO_ARTIFACT: ${{ github.event.inputs.retain_iso_artifact }}
           ONLY: ${{ github.event.inputs.only }}
-          KEEP_ISO: ${{ github.event.inputs.keep_iso }}
-          RETAIN_CANDIDATE: ${{ github.event.inputs.retain_candidate }}
           # Fresh Playwright profile per sample, so every sample is cold.
           # PAIR=true overrides this per sample: `just full-build` runs each
           # warm sample in the preceding cold sample's profile.
@@ -1016,44 +977,7 @@ jobs:
           TBOX_E2E_IMAGE: ${{ contains(matrix.edition.ref, '/') && matrix.edition.ref || format('tuna-os/{0}', matrix.edition.ref) }}
         run: just full-guest-verify
 
-      # Only a completed browser build is retainable. Guest failure remains a
-      # job failure; always() lets this bounded diagnostic step preserve its ISO.
-      # Cancellation/runner loss can still prevent retention: never claim it ran.
-      - name: retain opt-in diagnostic candidate (no automatic expiry)
-        if: ${{ always() && !cancelled() && github.event.inputs.retain_candidate == 'true' && steps.browser-build.outcome == 'success' }}
-        timeout-minutes: 20
-        env:
-          RETAIN_CANDIDATE: ${{ github.event.inputs.retain_candidate }}
-          RUN_FULL: ${{ github.event.inputs.run_full }}
-          ONLY: ${{ github.event.inputs.only }}
-          BENCHMARK: ${{ github.event.inputs.benchmark }}
-          KEEP_ISO: ${{ github.event.inputs.keep_iso }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: |
-          set -euo pipefail
-          echo "::warning::This diagnostic candidate has no automatic expiry. Existing R2 access remains unchanged."
-          python3 scripts/collect-candidate-provenance.py \
-            --root "$GITHUB_WORKSPACE" \
-            --iso "$RUNNER_TEMP/yellowfin-gnome.iso" \
-            --measurements e2e/test-results/build-measurements-qual-evidence-yellowfin-gnome-s1.json \
-            > e2e/test-results/candidate-producer-observations.json
-          "$RUNNER_TEMP/candidate-retention-venv/bin/python" scripts/retain-browser-candidate.py \
-            --iso "$RUNNER_TEMP/yellowfin-gnome.iso" \
-            --provenance e2e/test-results/candidate-producer-observations.json \
-            > e2e/test-results/candidate-retention-result.json
-          {
-            echo "### Diagnostic candidate retained (not qualified)"
-            echo "Chunked candidate bytes and manifest were verified by remote SHA-256 readback."
-            echo "No automatic expiry; storage charges can continue until separately authorized removal."
-            echo '```json'
-            cat e2e/test-results/candidate-retention-result.json
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # Exact-bytes retention in GitHub, no R2 and no secrets: the ISO is split
+      # Exact-bytes retention in GitHub, no secrets: the ISO is split
       # into hash-pinned 2 GiB chunks, uploaded uncompressed, then downloaded
       # again and re-verified against the manifest AND the browser-measured ISO
       # hash. Runs after the guest step even when it failed, so a built ISO that
@@ -1208,66 +1132,6 @@ jobs:
         if: always()
         timeout-minutes: 5
         run: df -h /
-
-      # R2 for *published* ISOs (retain_iso_artifact above is the diagnostic
-      # path): these are 5-7 GB each, and the org already publishes ISOs this
-      # way (same R2_* org secrets as the desktop-image repos). Under browser-iso/ so they are obviously not
-      # release artifacts. This step only runs when every prior step passed,
-      # so a published ISO has cleared the LUKS install + reboot check above.
-      - name: publish ISO to R2
-        if: ${{ github.event.inputs.keep_iso == 'true' }}
-        env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          SLUG: ${{ matrix.edition.slug }}
-        run: |
-          set -euo pipefail
-          ISO="${RUNNER_TEMP}/${SLUG}.iso"
-          if [ ! -f "$ISO" ]; then
-            echo "::error::keep_iso was set but $ISO does not exist — the build did not reach the save step"
-            exit 1
-          fi
-          sudo apt-get update -qq && sudo apt-get install -y -qq rclone
-          DEST="browser-iso/${GITHUB_RUN_ID}/${SLUG}.iso"
-          rclone copyto --log-level INFO --s3-no-check-bucket "$ISO" "R2:${R2_BUCKET}/${DEST}"
-
-          # Verify server-side rather than trusting the exit code.
-          #
-          # The first flounder:xfce upload (run 30597566765) transferred all
-          # 5.288 GiB and then failed with `NotImplemented: 501` before
-          # rclone's attempt 2 "succeeded" in 0.2s — i.e. it verified rather
-          # than re-uploaded. That 501 is not random: S3 and R2 cannot
-          # CopyObject an object larger than 5 GB without a multipart copy,
-          # and every desktop edition clears 5 GB. So the one thing this
-          # step must not do is infer a good object from a zero exit code.
-          local_size=$(stat -c%s "$ISO")
-          remote_size=$(rclone lsjson --s3-no-check-bucket "R2:${R2_BUCKET}/${DEST}" | jq -r '.[0].Size // -1')
-          if [ "$remote_size" != "$local_size" ]; then
-            echo "::error::R2 object is $remote_size bytes, local ISO is $local_size — upload did not land intact"
-            exit 1
-          fi
-          echo "verified: R2 object matches local size ($local_size bytes)"
-
-          sha=$(sha256sum "$ISO" | cut -d' ' -f1)
-          {
-            echo "### ${SLUG} ISO published"
-            echo ""
-            echo '```'
-            echo "r2://${R2_BUCKET}/${DEST}"
-            echo "bytes  ${local_size}"
-            echo "sha256 ${sha}"
-            echo '```'
-            echo ""
-            echo "Size verified against the R2 object. sha256 is of the local file —"
-            echo "R2 exposes no usable checksum for a multipart object this size."
-            echo ""
-            echo "This ISO passed the LUKS install + reboot verification under QEMU."
-          } >> "$GITHUB_STEP_SUMMARY"
 
       # The guest harness runs under sudo, so its output starts root-owned.
       # Rename its qualification receipt before upload; then give the tree

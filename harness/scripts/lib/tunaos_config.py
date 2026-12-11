@@ -396,17 +396,20 @@ def validate(config):
     strings(config['build']['global_platforms'], 'build.global_platforms', platform=True)
     if 'iso_delivery' in config:
         policy = config['iso_delivery']
+        # retained_r2_isos is optional: iso-builder uses no R2, but tunaOS
+        # configs still carry the key, so a present value is still validated.
         table(policy, ('cutover_targets', 'retained_r2_isos'),
-              ('cutover_targets', 'retained_r2_isos'), 'iso_delivery')
+              ('cutover_targets',), 'iso_delivery')
         if not isinstance(policy['cutover_targets'], list):
             raise ConfigError('iso_delivery.cutover_targets: expected list')
-        if not isinstance(policy['retained_r2_isos'], list):
+        retained = policy.get('retained_r2_isos', [])
+        if not isinstance(retained, list):
             raise ConfigError('iso_delivery.retained_r2_isos: expected list')
-        for i, name in enumerate(policy['retained_r2_isos']):
+        for i, name in enumerate(retained):
             text(name, f'iso_delivery.retained_r2_isos[{i}]')
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+~-]*\.iso', name):
                 raise ConfigError(f'iso_delivery.retained_r2_isos[{i}]: unsafe ISO basename')
-        if len(policy['retained_r2_isos']) != len(set(policy['retained_r2_isos'])):
+        if len(retained) != len(set(retained)):
             raise ConfigError('iso_delivery.retained_r2_isos: duplicate ISO basename')
         target_fields = ('variant', 'flavor', 'platform', 'qualification', 'qualified_at', 'evidence')
         for i, target in enumerate(policy['cutover_targets']):

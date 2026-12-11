@@ -8,19 +8,19 @@ any build starts.
 """
 import json, os
 if os.environ.get("PAIR") == "true":
-    expected = {"RUN_FULL": "true", "BENCHMARK": "false", "KEEP_ISO": "false", "RETAIN_CANDIDATE": "false",
+    expected = {"RUN_FULL": "true", "BENCHMARK": "false",
                 "RETAIN_ISO_ARTIFACT": "false", "STRICT_ROUNDTRIP_TEST": "false"}
     if any(os.environ.get(k) != v for k, v in expected.items()):
-        raise SystemExit("pair=true requires run_full=true, benchmark=false, keep_iso=false, retain_candidate=false, retain_iso_artifact=false, strict_roundtrip_test=false")
+        raise SystemExit("pair=true requires run_full=true, benchmark=false, retain_iso_artifact=false, strict_roundtrip_test=false")
 if os.environ.get("DIAGNOSTIC_UNQUALIFIED") == "true":
     if not os.environ.get("ONLY", "").strip():
         raise SystemExit("diagnostic_unqualified=true requires only=<slug>: the override is granted per named cell, never to the whole matrix")
-    if os.environ.get("RUN_FULL") != "true" or os.environ.get("KEEP_ISO") == "true":
-        raise SystemExit("diagnostic_unqualified=true requires run_full=true and keep_iso=false: a diagnostic build is never published")
+    if os.environ.get("RUN_FULL") != "true":
+        raise SystemExit("diagnostic_unqualified=true requires run_full=true")
 if os.environ.get("RETAIN_ISO_ARTIFACT") == "true":
     only_list = [s.strip() for s in os.environ.get("ONLY", "").split(",") if s.strip()]
-    if len(only_list) != 1 or os.environ.get("RUN_FULL") != "true" or os.environ.get("BENCHMARK") != "false" or os.environ.get("KEEP_ISO") != "false":
-        raise SystemExit("ISO artifact retention requires run_full=true, exactly one only=<slug>, benchmark=false, keep_iso=false")
+    if len(only_list) != 1 or os.environ.get("RUN_FULL") != "true" or os.environ.get("BENCHMARK") != "false":
+        raise SystemExit("ISO artifact retention requires run_full=true, exactly one only=<slug>, benchmark=false")
     days = os.environ.get("RETAIN_ISO_ARTIFACT_DAYS", "")
     if not days.isdigit() or not 1 <= int(days) <= 90:
         raise SystemExit("ISO artifact retention requires retain_iso_artifact_days between 1 and 90")
@@ -31,18 +31,13 @@ if os.environ.get("STRICT_ROUNDTRIP_TEST") == "true":
         raise SystemExit("strict_roundtrip_test requires strict_install_mode=plain|luks|both and diagnostic_unqualified=true|false")
     if (mode, diagnostic) not in (("plain", "false"), ("luks", "true"), ("both", "false")):
         raise SystemExit("strict_roundtrip_test requires plain or both with diagnostic_unqualified=false, or luks with diagnostic_unqualified=true")
-    expected = {"RUN_FULL": "true", "BENCHMARK": "false", "KEEP_ISO": "false",
-                "RETAIN_ISO_ARTIFACT": "true", "RETAIN_CANDIDATE": "false"}
+    expected = {"RUN_FULL": "true", "BENCHMARK": "false", "RETAIN_ISO_ARTIFACT": "true"}
     # plain and diagnostic luks stay bounded to Skipjack GNOME; both (the
     # qualification-receipt route) names one target, checked below.
     if mode != "both":
         expected["ONLY"] = "skipjack-gnome"
     if any(os.environ.get(k) != v for k, v in expected.items()):
-        raise SystemExit("strict_roundtrip_test requires run_full=true, retain_iso_artifact=true, benchmark=false, keep_iso=false, retain_candidate=false, and only=skipjack-gnome unless strict_install_mode=both")
-if os.environ.get("RETAIN_CANDIDATE") == "true":
-    expected = {"ONLY": "yellowfin-gnome", "RUN_FULL": "true", "BENCHMARK": "false", "KEEP_ISO": "false"}
-    if any(os.environ.get(k) != v for k, v in expected.items()):
-        raise SystemExit("candidate retention requires run_full=true, only=yellowfin-gnome, benchmark=false, keep_iso=false")
+        raise SystemExit("strict_roundtrip_test requires run_full=true, retain_iso_artifact=true, benchmark=false, and only=skipjack-gnome unless strict_install_mode=both")
 eds = json.load(open("e2e/editions.json"))
 only = [s.strip() for s in os.environ.get("ONLY", "").split(",") if s.strip()]
 if only:
