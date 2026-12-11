@@ -38,7 +38,7 @@ The harness files did not change. The callers changed:
 
 One change came later: `tunaos.toml` no longer carries
 `iso_delivery.retained_r2_isos` (an empty R2 inventory; iso-builder uses no
-R2), and `lib/tunaos_config.py` treats that key as optional, still validating
+R2). `lib/tunaos_config.py` treats that key as optional, and still validates
 it when a tunaOS config carries it.
 
 ## Tests

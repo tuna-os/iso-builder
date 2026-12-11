@@ -1,11 +1,11 @@
-# Retaining a built ISO as a GitHub Actions artifact
+# Keep a built ISO as a GitHub Actions artifact
 
-This retains diagnostic bytes, not release media or a qualified target. It
-changes no download link. ISOs are downloadable from GHCR only; no workflow in
-this repository writes to Cloudflare R2 or reads an `R2_*` secret. The former
-opt-in R2 routes (`keep_iso` and `retain_candidate`) and
-`scripts/retain-browser-candidate.py` were removed, and nothing replaces them.
-Objects that those routes wrote earlier were not deleted by that change.
+This route keeps diagnostic bytes, not release media or a qualified target. It
+changes no download link. Users download ISOs from GHCR only. No workflow in
+this repository writes to Cloudflare R2 or reads an `R2_*` secret. A change
+removed the R2 routes (`keep_iso` and `retain_candidate`) and
+`scripts/retain-browser-candidate.py`, and nothing replaces them. That change
+deleted no object that those routes wrote earlier.
 
 ## Dispatch one cell
 
@@ -257,6 +257,6 @@ verifier authenticates it. Frontend delivery and installer identity remain open.
 Install test dependencies with `python3 -m pip install pytest PyYAML`, then run
 the unit and workflow-contract suite with `python3 -m pytest -q tests`.
 Fixtures are tiny local files. They test scope guards, chunk and whole-ISO
-hashes, label handling and reconstruction. `tests/test_no_r2_in_workflows.py`
+hashes, labels and reconstruction. `tests/test_no_r2_in_workflows.py`
 fails if any workflow regains an R2 credential, rclone, or the removed inputs.
 The tests make no network calls and prove no real ISO build or installation.

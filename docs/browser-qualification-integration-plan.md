@@ -22,10 +22,10 @@ frontend revisions that you select for a run.
 1. The GitHub connector supports reads and failed-job reruns, but no workflow dispatch.
    A rerun cannot supply new dispatch inputs. Do not substitute a push, rerun,
    or production deployment for dispatch.
-2. No workflow publishes an ISO; ISOs are downloadable from GHCR only, and no
-   workflow uses R2. `retain_iso_artifact=true` preserves a bounded,
-   hash-verified GitHub Actions artifact after the browser build, including
-   guest failure. The opt-in `strict_roundtrip_test=true` path reconstructs
+2. No workflow publishes an ISO. Users download ISOs from GHCR only, and no
+   workflow uses R2. With `retain_iso_artifact=true`, the workflow keeps a
+   bounded ISO as an artifact in GitHub Actions after the browser build, also
+   after a guest failure, and verifies its hash. The opt-in `strict_roundtrip_test=true` path reconstructs
    those same-run bytes and runs the current strict harness without a
    cross-repository artifact credential.
 3. The default workflow does not set strict identities for the media. This path
@@ -57,7 +57,7 @@ the [pair protocol](QUALIFICATION.md#coldwarm-pair-protocol). This review dispat
 
 ## Integration stages
 
-[ISO artifact retention](candidate-retention.md) describes the opt-in bounded retention.
+For the opt-in retention of one ISO, see [ISO retention](candidate-retention.md).
 The producer and strict qualification stages below remain proposals.
 
 ### A. Preserve and bind a single candidate
@@ -158,12 +158,12 @@ Three fresh profiles or warm boots of the installed system do not prove this.
 - Unit tests must not write to storage, dispatch workflows, publish claims, or change routes.
   Use tiny synthetic files; these provide no boot evidence.
 
-## Withdrawn R2 retention proposal
+## Withdrawn proposal for R2 retention
 
-An earlier proposal retained one Yellowfin GNOME candidate in the org's R2
-bucket. It was implemented as the `retain_candidate` input and later removed
-with the `keep_iso` R2 publisher: no workflow uses R2. The GitHub Actions
-artifact route above replaces it. Removing the routes deleted no stored object.
+An earlier proposal kept one candidate ISO in the R2 bucket of the org. The
+`retain_candidate` input put it into effect. A later change removed that input
+and the `keep_iso` input, which published ISOs to R2. Now no workflow uses R2.
+The artifact route above replaces both. The change deleted no stored object.
 
 ## Local producer-observation regression proposal
 
