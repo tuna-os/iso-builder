@@ -24,10 +24,10 @@ frontend revisions that you select for a run.
    or production deployment for dispatch.
 2. No workflow publishes an ISO. Users download ISOs from GHCR only, and no
    workflow uses R2. With `retain_iso_artifact=true`, the workflow keeps a
-   bounded ISO as an artifact in GitHub Actions after the browser build, also
-   after a guest failure, and verifies its hash. The opt-in `strict_roundtrip_test=true` path reconstructs
-   those same-run bytes and runs the current strict harness without a
-   cross-repository artifact credential.
+   bounded ISO as an artifact in GitHub Actions and verifies its hash. It does
+   this after the browser build, also after a guest failure. The opt-in
+   `strict_roundtrip_test=true` path reconstructs those same-run bytes and runs
+   the current strict harness without a cross-repository artifact credential.
 3. The default workflow does not set strict identities for the media. This path
    reads source, overlay, engine, and installer IDs from receipts in the media.
    It compares source and overlay IDs with browser observations. It passes
@@ -160,7 +160,7 @@ Three fresh profiles or warm boots of the installed system do not prove this.
 
 ## Withdrawn proposal for R2 retention
 
-An earlier proposal kept one candidate ISO in the R2 bucket of the org. The
+The first R2 proposal was for one ISO in the R2 bucket of the org. The
 `retain_candidate` input put it into effect. A later change removed that input
 and the `keep_iso` input, which published ISOs to R2. Now no workflow uses R2.
 The artifact route above replaces both. The change deleted no stored object.
