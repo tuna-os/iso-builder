@@ -242,7 +242,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl1-mesa-dev xorg-dev libxxf86vm-dev \
-            libwayland-dev libxkbcommon-dev
+            libwayland-dev libxkbcommon-dev \
+            xvfb xdotool x11-apps netpbm imagemagick
 
       - name: go vet
         working-directory: native
@@ -276,6 +277,21 @@ jobs:
       - name: go build
         working-directory: native
         run: go build -o tacklebox-app .
+
+      - name: e2e smoke (Xvfb walkthrough)
+        working-directory: native
+        run: |
+          # The script builds/launches the real Fyne GUI under Xvfb and
+          # drives the OS picker; a non-zero exit fails the job.
+          ./e2e/walkthrough.sh --out-dir "$RUNNER_TEMP/walkthrough"
+
+      - name: upload walkthrough screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: native-walkthrough
+          path: ${{ runner.temp }}/walkthrough
+          if-no-files-found: ignore
 
   native-windows:
     # Dispatch is the full-matrix entry point, and a matrix sweep has no
