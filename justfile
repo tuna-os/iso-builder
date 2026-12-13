@@ -310,18 +310,15 @@ iso-artifact-verify:
     set -euo pipefail
     output_args=()
     if [ "$STRICT_ROUNDTRIP_TEST" = "true" ]; then
-      output_args=(--output "$RUNNER_TEMP/${SLUG}-roundtrip.iso")
+      # Reassemble in place: each verified chunk is unlinked as the ISO is
+      # written, so the strict route never holds the chunks and a full second
+      # copy at once. A 16 GB ISO ran out of disk that way (#447, run
+      # 42895481162). The manifest is the only chunk metadata left behind.
+      output_args=(--output "$RUNNER_TEMP/${SLUG}-roundtrip.iso" --consume)
     fi
     python3 scripts/retain-iso-artifact.py verify --dir "$RUNNER_TEMP/iso-roundtrip" \
       --diagnostic-unqualified "${DIAGNOSTIC_UNQUALIFIED:-false}" \
       --expected-sha256 "$ISO_SHA256" "${output_args[@]}" > "$RUNNER_TEMP/iso-roundtrip-result.json"
-    # The strict route boots the reassembled ISO and later reads only the
-    # manifest, so the verified chunks are a second full copy of the ISO on
-    # the runner's one disk. A 13.5 GB ISO left 47 GB free with them kept
-    # (run 42894110929); a 16 GB ISO ran out (run 42895481162).
-    if [ "$STRICT_ROUNDTRIP_TEST" = "true" ]; then
-      find "$RUNNER_TEMP/iso-roundtrip" -maxdepth 1 -type f -name '*.part*' -delete
-    fi
     {
       echo "### ISO retained as GitHub artifact (observed, not qualified)"
       echo ""

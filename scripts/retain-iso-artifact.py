@@ -5,9 +5,10 @@ No credentials, no network. `split` writes <slug>.iso.partNNNN files plus a
 manifest recording the sha256 of the whole ISO and of every chunk, tied to the
 browser measurements of the same bytes. `verify` re-reads a downloaded copy,
 checks every chunk and the reassembled ISO against that manifest, and can write
-the restored ISO. Nothing here qualifies media: the manifest carries the
-measurements' own label (`not-assessed` or `diagnostic-unqualified`) and refuses
-anything else.
+the restored ISO. `--consume` unlinks each chunk after checking it, so the
+restored ISO never needs a second full copy on disk. Nothing here qualifies
+media: the manifest carries the measurements' own label (`not-assessed` or
+`diagnostic-unqualified`) and refuses anything else.
 """
 import argparse
 import hashlib
@@ -128,6 +129,8 @@ def verify(args):
     manifest = json.loads((d / args.manifest_name).read_text())
     if manifest.get('kind') != 'candidate-iso-artifact-manifest' or manifest.get('schemaVersion') != 1:
         fail('not a candidate-iso-artifact-manifest v1')
+    if args.consume and not args.output:
+        fail('--consume requires --output: chunks are never destroyed without a restored ISO')
     if manifest.get('qualification') not in LABELS:
         fail('manifest qualification label invalid')
     measurements = manifest.get('measurements')
@@ -162,13 +165,19 @@ def verify(args):
             if n != c['sizeBytes'] or sha(h) != c['sha256']:
                 fail(f"chunk {c['name']} differs from manifest")
             offset += n
+            if args.consume:
+                # The restored ISO replaces this chunk on disk. Unlinking it
+                # after it has been hashed keeps a multi-GB round trip at one
+                # ISO-sized footprint instead of two (#447).
+                (d / c['name']).unlink()
     finally:
         if dst:
             dst.close()
     if offset != iso['sizeBytes'] or sha(whole) != iso['sha256']:
         fail('reassembled ISO differs from manifest')
-    print(json.dumps({'verified': True, 'iso': iso, 'chunks': len(chunks), 'qualification': manifest['qualification'],
-                      'restored': args.output}, sort_keys=True))
+    print(json.dumps({'verified': True, 'iso': iso, 'chunks': len(chunks),
+                      'qualification': manifest['qualification'], 'restored': args.output,
+                      'consumed': args.consume}, sort_keys=True))
 
 
 def main(argv=None):
@@ -192,6 +201,8 @@ def main(argv=None):
     v.add_argument('--output')
     v.add_argument('--expected-sha256', help='independent ISO hash, e.g. from the browser measurements')
     v.add_argument('--diagnostic-unqualified', choices=('true', 'false'), default='false')
+    v.add_argument('--consume', action='store_true',
+                   help='unlink each chunk after verifying it; keep only the restored ISO')
     v.set_defaults(fn=verify)
     args = p.parse_args(argv)
     args.fn(args)

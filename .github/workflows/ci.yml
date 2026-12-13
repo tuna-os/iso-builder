@@ -1026,9 +1026,9 @@ jobs:
         run: just iso-artifact-drop-local
 
       # Large ISOs (16-19 GB: skipjack-kde, bonito-gnome-nvidia, guppy-gnome)
-      # need the original, the round-trip copy and the guest overlay at once,
-      # which does not fit a stock hosted runner (#447: ENOSPC at the strict
-      # guest step). The browser build is finished here, so reclaiming the
+      # need the verified ISO and the guest install disk at once, which can
+      # exhaust a stock hosted runner (#447: ENOSPC at the strict guest
+      # step). The browser build is finished here, so reclaiming the
       # preinstalled toolchains cannot move the OPFS quota that the note above
       # warns about. Only paths outside RUNNER_TEMP and the workspace are
       # removed. karnataka keeps its own disk.
@@ -1044,6 +1044,26 @@ jobs:
           docker system prune --all --force >/dev/null 2>&1 || true
           sudo apt-get clean || true
           df -h /
+
+      # The download, the reassembled ISO and the guest install disk must fit
+      # together. iso-artifact-verify --consume unlinks each downloaded chunk
+      # after checking it, so the verified ISO replaces the chunks instead of
+      # sitting beside them (#447). Check before the download, using the
+      # manifest this job's split already wrote: after the download the same
+      # free-space figure would wrongly demand a second full ISO.
+      - name: check free disk for the strict guest
+        if: ${{ always() && !cancelled() && github.event.inputs.runner != 'karnataka-gpu' && github.event.inputs.strict_roundtrip_test == 'true' }}
+        timeout-minutes: 5
+        run: |
+          df -h / "$RUNNER_TEMP"
+          manifest="$RUNNER_TEMP/iso-artifact-manifest.json"
+          [ -f "$manifest" ] || exit 0
+          iso_kb=$(( $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["iso"]["sizeBytes"])' "$manifest") / 1024 ))
+          free_kb=$(df --output=avail -k "$RUNNER_TEMP" | tail -1)
+          need_kb=$(( iso_kb + 6 * 1024 * 1024 ))
+          if [ "$free_kb" -lt "$need_kb" ]; then
+            echo "::warning::only $((free_kb / 1048576)) GiB free for a $((iso_kb / 1048576)) GiB ISO (want about $((need_kb / 1048576)) GiB for the download, verified ISO and guest overlay); this cell may hit ENOSPC on a hosted runner. Re-run with runner=karnataka-gpu (#447)."
+          fi
 
       # A karnataka-gpu strict cell fetches what full-gpu-build uploaded under
       # the same run-scoped name.
@@ -1066,25 +1086,6 @@ jobs:
         with:
           name: browser-evidence-${{ matrix.edition.slug }}-run${{ github.run_id }}-a${{ github.run_attempt }}
           path: e2e/test-results
-
-      # The ISO, its round-trip copy and the guest overlay must coexist. When
-      # they will not, say so before the run dies with ENOSPC writing the
-      # Actions worker log, which leaves no diagnostics (#447).
-      - name: check free disk for the strict guest
-        if: ${{ always() && !cancelled() && github.event.inputs.runner != 'karnataka-gpu' && github.event.inputs.strict_roundtrip_test == 'true' }}
-        timeout-minutes: 5
-        env:
-          SLUG: ${{ matrix.edition.slug }}
-        run: |
-          df -h / "$RUNNER_TEMP"
-          iso="$RUNNER_TEMP/$SLUG.iso"
-          [ -f "$iso" ] || exit 0
-          iso_kb=$(( $(stat -c%s "$iso") / 1024 ))
-          free_kb=$(df --output=avail -k "$RUNNER_TEMP" | tail -1)
-          need_kb=$(( iso_kb * 2 + 6 * 1024 * 1024 ))
-          if [ "$free_kb" -lt "$need_kb" ]; then
-            echo "::warning::only $((free_kb / 1048576)) GiB free for a $((iso_kb / 1048576)) GiB ISO (want about $((need_kb / 1048576)) GiB for round trip plus guest overlay); this cell may hit ENOSPC on a hosted runner. Re-run with runner=karnataka-gpu (#447)."
-          fi
 
       - name: verify ISO artifact round trip
         id: iso-roundtrip
