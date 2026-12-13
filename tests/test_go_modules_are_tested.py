@@ -47,6 +47,16 @@ def test_ci_runs_go_test_in_every_module_that_has_tests():
     assert not missing, f'no CI step runs `go test` in: {missing}'
 
 
+def test_every_native_os_job_runs_go_test_in_every_module():
+    expected = set(go_modules_with_tests())
+    for job_name in ('native-linux', 'native-windows', 'native-macos'):
+        tested = {step.get('working-directory')
+                  for step in CI['jobs'][job_name].get('steps', [])
+                  if re.search(r'\bgo test\b', step.get('run', ''))}
+        missing = sorted(expected - tested)
+        assert not missing, f'{job_name} skips `go test` in: {missing}'
+
+
 def test_a_change_in_any_go_module_starts_the_go_jobs():
     patterns = patterns_that_start_the_go_jobs()
     assert patterns, 'the changes job has no case arm that sets native=true'
