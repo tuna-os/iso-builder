@@ -197,7 +197,7 @@ function observeFrontendResponses(page) {
   const failures = [];
   const pending = new Set();
   const publicPaths = new Set(["/", "/index.html", ...[
-    "wasm_exec", "layercache", "build-result", "builder-config", "builder-config-data",
+    "quick-init", "wasm_exec", "layercache", "build-result", "builder-config", "builder-config-data",
     "guided-catalog", "guided-catalog-data", "guided-picker", "experience-data",
     "experiences", "flatpak-defaults", "app",
   ].map(name => `/${name}.js`)]);
