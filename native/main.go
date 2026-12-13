@@ -116,36 +116,23 @@ func main() {
 
 	driveSelect := widget.NewSelect(nil, func(string) {})
 	driveSelect.PlaceHolder = "Choose a drive"
-	var drives []Drive
-	var selectionEpoch uint64
+	driveState := &driveSelectionState{}
 
 	driveInfo := widget.NewLabel("")
 	driveInfo.Wrapping = fyne.TextWrapWord
-	managed := false // whether the currently-selected drive is already tacklebox-managed
 
 	refreshDrives := func() {
-		selectionEpoch++
-		managed = false
-		found, err := SafeWriteTargets()
+		names, err := driveState.refresh(SafeWriteTargets)
 		if err != nil {
 			status.SetText("Could not list drives: " + err.Error())
 			return
 		}
-		drives = found
-		names := make([]string, len(found))
-		for i, d := range found {
-			label := d.Path + "  —  " + d.SizeH
-			if d.Model != "" {
-				label = d.Path + "  —  " + d.Model + "  (" + d.SizeH + ")"
-			}
-			names[i] = label
-		}
 		driveSelect.Options = names
 		driveSelect.Refresh()
-		if len(found) == 0 {
+		if len(names) == 0 {
 			status.SetText("No safe drives found. Plug in a USB drive and click Refresh.")
 		} else {
-			status.SetText(fmt.Sprintf("%d drive(s) available — select one to see its status.", len(found)))
+			status.SetText(fmt.Sprintf("%d drive(s) available — select one to see its status.", len(names)))
 		}
 	}
 
@@ -213,16 +200,16 @@ func main() {
 	var buildBtn *widget.Button
 	buildBtn = widget.NewButton("Initialize managed drive", func() {
 		imgIdx := selectedImageIdx
-		drvIdx := driveSelect.SelectedIndex()
-		if imgIdx < 0 || imgIdx >= len(visible) || drvIdx < 0 {
+		drive, hasDrive := driveState.driveAt(driveSelect.SelectedIndex())
+		if imgIdx < 0 || imgIdx >= len(visible) || !hasDrive {
 			dialog.ShowInformation("Missing selection", "Choose both an OS and a drive first.", w)
 			return
 		}
-		drive := drives[drvIdx]
 		img := visible[imgIdx]
 		verifyBoot := bootCheckBox.Checked
 
 		persistent := isPersistent()
+		managed := driveState.isManaged()
 		start := func() {
 			done := busyGuard()
 			if managed {
@@ -254,22 +241,22 @@ func main() {
 	})
 
 	verifyBtn := widget.NewButton("Verify", func() {
-		drvIdx := driveSelect.SelectedIndex()
-		if drvIdx < 0 {
+		drive, hasDrive := driveState.driveAt(driveSelect.SelectedIndex())
+		if !hasDrive {
 			return
 		}
-		drive := drives[drvIdx]
 		done := busyGuard()
 		go runVerify(drive, log, status, w, done)
 	})
 
 	updateBtn := widget.NewButton("Update", func() {
-		imgIdx, drvIdx := selectedImageIdx, driveSelect.SelectedIndex()
-		if imgIdx < 0 || imgIdx >= len(visible) || drvIdx < 0 {
+		imgIdx := selectedImageIdx
+		drive, hasDrive := driveState.driveAt(driveSelect.SelectedIndex())
+		if imgIdx < 0 || imgIdx >= len(visible) || !hasDrive {
 			dialog.ShowInformation("Missing selection", "Choose an OS above first — Update re-installs it in place.", w)
 			return
 		}
-		drive, img := drives[drvIdx], visible[imgIdx]
+		img := visible[imgIdx]
 		done := busyGuard()
 		go runUpdate(img, drive, bootCheckBox.Checked, isPersistent(), log, status, w, done)
 	})
@@ -277,13 +264,12 @@ func main() {
 	removeEnvEntry := widget.NewEntry()
 	removeEnvEntry.PlaceHolder = "environment id (see Verify/status output above)"
 	removeBtn := widget.NewButton("Remove", func() {
-		drvIdx := driveSelect.SelectedIndex()
+		drive, hasDrive := driveState.driveAt(driveSelect.SelectedIndex())
 		envID := removeEnvEntry.Text
-		if drvIdx < 0 || envID == "" {
+		if !hasDrive || envID == "" {
 			dialog.ShowInformation("Missing environment id", "Type the environment id to remove (shown in the drive status above).", w)
 			return
 		}
-		drive := drives[drvIdx]
 		dialog.ShowConfirm(
 			"Remove "+envID+"?",
 			fmt.Sprintf("This removes %s from %s and reclaims its space. Other environments on the drive are untouched.", envID, drive.Path),
@@ -307,39 +293,27 @@ func main() {
 	managePanel.Hide() // shown only once a managed drive is detected, see OnChanged below
 
 	driveSelect.OnChanged = func(string) {
-		drvIdx := driveSelect.SelectedIndex()
-		if drvIdx < 0 || drvIdx >= len(drives) {
-			return
-		}
-		drive := drives[drvIdx]
-		selectionEpoch++
-		epoch := selectionEpoch
-		selectedPath := drive.Path
-		driveInfo.SetText("Checking " + drive.Path + "…")
-		buildBtn.SetText("Initialize managed drive")
-		managePanel.Hide()
-		go func() {
-			isManaged, out := isManagedDrive(drive.Path)
-			fyne.Do(func() {
-				currentIdx := driveSelect.SelectedIndex()
-				currentPath := ""
-				if currentIdx >= 0 && currentIdx < len(drives) {
-					currentPath = drives[currentIdx].Path
-				}
-				if !selectionIsCurrent(selectedPath, currentPath, epoch, selectionEpoch) {
-					return
-				}
-				managed = isManaged
-				if isManaged {
-					driveInfo.SetText("Managed drive — installed environments:\n" + out)
+		driveState.startProbe(
+			driveSelect.SelectedIndex(),
+			func(drive Drive) {
+				driveInfo.SetText("Checking " + drive.Path + "…")
+				buildBtn.SetText("Initialize managed drive")
+				managePanel.Hide()
+			},
+			isManagedDrive,
+			fyne.Do,
+			driveSelect.SelectedIndex,
+			func(res driveProbeResult) {
+				if res.isManaged {
+					driveInfo.SetText("Managed drive — installed environments:\n" + res.output)
 					buildBtn.SetText("Add to drive")
 					managePanel.Show()
 				} else {
 					driveInfo.SetText("Blank or foreign drive — initialize it as a persistent managed drive.")
 					buildBtn.SetText("Initialize managed drive")
 				}
-			})
-		}()
+			},
+		)
 	}
 
 	// viewVMBtn is a debugging escape hatch (tuna-os/iso-builder#12):
