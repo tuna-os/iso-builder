@@ -44,9 +44,12 @@ stream a custom bootable ISO to local storage.
 | Goal | Owner | Tracking | Status |
 |------|-------|----------|--------|
 | Browser channel compatibility validation across all catalog editions | iso-builder | #126 | 🟡 Active |
-| Native desktop writer versioned distribution release (Linux, macOS, Windows) | iso-builder | native/ | 🟢 In Progress |
-| Code signing & macOS notarization integration for native desktop releases | iso-builder | native/package/ | ⚪ Planned |
+| Versioned TunaOS Media Writer (Escape Hatch) downloads for Linux, macOS, and Windows | media-writer | [`media-writer-v*` releases](https://github.com/tuna-os/media-writer/releases) | 🟢 Shipped |
+| Desktop package signing and macOS notarization | media-writer | [Release signing status](https://github.com/tuna-os/media-writer/releases/download/media-writer-v0.11.0/signing.json) | 🟡 Pending — macOS ad hoc; Windows MSI and Linux Flatpaks unsigned |
 | Multi-boot USB drive bundle format contract and restore/recovery verification | iso-builder | docs/ | ⚪ Planned |
+
+The Media Writer releases are the versioned desktop distribution channel.
+The Fyne app in `native/` is not a separate release channel.
 
 ### Next Quarter (2027 Q1) — "Scale"
 
@@ -61,7 +64,7 @@ stream a custom bootable ISO to local storage.
 
 | Item | Issue | Priority | Effort |
 |------|-------|----------|--------|
-| Automated signing & notarization pipeline | native/package/ | P1 | M |
+| Complete desktop package signing and macOS notarization | [media-writer](https://github.com/tuna-os/media-writer) | P1 | M |
 | Renovate dependency health tracking | #7 | P2 | L |
 
 ---
