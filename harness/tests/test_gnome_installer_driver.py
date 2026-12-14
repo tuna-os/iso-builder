@@ -2128,6 +2128,13 @@ def pantheon_summary():
     screen._summary_verified = False
     screen._install_box_cache = None
     cards = {label: [(text, tuple(box)) for text, box in rows] for label, rows in data['cards'].items()}
+    # The capture predates the btrfs default (iso-builder#727): it shows XFS
+    # on an Ubuntu (non-EL) base, for which the driver now expects btrfs.
+    # Swap the label here, in the helper, so every caller starts from a
+    # summary that verifies and any refusal below is for its own mutation
+    # alone -- not for the filesystem card checked first. Box unchanged.
+    assert cards['Filesystem'][1][0] == 'XFS'
+    cards['Filesystem'][1] = ('btrfs', cards['Filesystem'][1][1])
     warning = [(text, tuple(box)) for text, box in data['warning']]
     screen.summary_cards = lambda: cards
     screen.summary_warning = lambda: warning
@@ -2142,28 +2149,33 @@ def test_pantheon_summary_with_a_16px_heading_and_narrower_fonts_is_verified():
     screen, data, cards = pantheon_summary()
     assert screen.summary_heading() == (519, 168, 759, 189)
     assert cards['Image'][1][0] == 'ghcr.io/tuna-os/gumard:pantheon'
-    # The capture predates the btrfs default (iso-builder#727): it shows XFS on
-    # an Ubuntu base. This test is about layout, so swap in the label the
-    # installer now draws; the box is unchanged.
-    assert cards['Filesystem'][1][0] == 'XFS'
-    cards['Filesystem'][1] = ('btrfs', cards['Filesystem'][1][1])
+    # pantheon_summary() already swapped the fixture's XFS for the btrfs the
+    # installer now draws on this non-EL base.
+    assert cards['Filesystem'][1][0] == 'btrfs'
     driver.verify_summary(screen, 'plain', data['sourceRef'])
     assert screen._summary_verified
 
 
-@pytest.mark.parametrize('bad', ['shifted-summary', 'other-image', 'wrong-warning-device', 'tall-warning'])
-def test_pantheon_summary_keeps_its_refusals(bad):
+@pytest.mark.parametrize('bad,match', [
+    ('shifted-summary', 'summary heading does not prove the measured foreground layout'),
+    ('other-image', 'summary card does not exactly match'),
+    ('wrong-warning-device', 'does not uniquely match the intended target'),
+    ('tall-warning', 'summary erase warning geometry is unverified')])
+def test_pantheon_summary_keeps_its_refusals(bad, match):
     screen, data, cards = pantheon_summary()
-    # The capture shows XFS on an Ubuntu base; the installer now draws btrfs.
-    # Without this swap every case below is refused for the filesystem alone.
-    cards['Filesystem'][1] = ('btrfs', cards['Filesystem'][1][1])
-    if bad != 'shifted-summary':
-        # Control: the unmodified summary verifies, so each refusal is its own.
-        driver.verify_summary(screen, 'plain', data['sourceRef'])
-        screen._summary_verified = False
+    # Control: the unmodified summary verifies -- heading and full summary,
+    # with the filesystem label the driver expects for this non-EL ref -- so
+    # each refusal below can only come from its own mutation. The card-match
+    # message is shared with the filesystem card checked earlier, so the
+    # control, not the message alone, pins 'other-image' to the Image card.
+    assert cards['Filesystem'][1][0] == driver.expected_filesystem(data['sourceRef'])
+    assert screen.summary_heading() == (519, 168, 759, 189)
+    driver.verify_summary(screen, 'plain', data['sourceRef'])
+    assert screen._summary_verified
+    screen._summary_verified = False
     if bad == 'shifted-summary':
         screen.rows = [(t, (b[0], b[1]+12, b[2], b[3]+12)) if t == 'Summary' else (t, b) for t, b in screen.rows]
-        with pytest.raises(driver.Unverified):
+        with pytest.raises(driver.Unverified, match=match):
             screen.summary_heading()
         return
     elif bad == 'other-image':
@@ -2174,8 +2186,9 @@ def test_pantheon_summary_keeps_its_refusals(bad):
         text, box = screen.summary_warning()[0]
         warning = [(text, (box[0], box[1], box[2], box[3]+30))]
         screen.summary_warning = lambda: warning
-    with pytest.raises(driver.Unverified):
+    with pytest.raises(driver.Unverified, match=match):
         driver.verify_summary(screen, 'plain', data['sourceRef'])
+    assert not screen._summary_verified
 
 
 @pytest.mark.skipif(not (shutil.which('convert') and shutil.which('tesseract')), reason='needs ImageMagick and tesseract')
