@@ -4,7 +4,7 @@
   "kind": "catalog-snapshot",
   "producerRevision": "060652466436eb8b17dcd49e3cbbe4f531c244be",
   "schemaVersion": 1,
-  "snapshotDigest": "sha256:8495f22690703c8e02340e50a655d0ed8fc82c37962aab4bf272e50fd0dd9860",
+  "snapshotDigest": "sha256:ce78a9955ca033af10106135051c28e4cc5f051c1d9b49f262b813b532575806",
   "targets": [
     {
       "availability": {
@@ -786,6 +786,14 @@
         "layerCount": 65,
         "pkgManager": "dnf",
         "repoFamily": "fedora"
+      },
+      "installer": {
+        "cosignIdentity": "https://github.com/tuna-os/tunaOS/.github/workflows/image-installer.yml@refs/heads/main",
+        "manifestDigest": "sha256:59ee42caf0efee9aa867babb4c8cbe0154ff306522839d6fc1ebd98e637a4f0a",
+        "receiptDigest": "sha256:54973c82e98d3081ad6ac31209110d6a056a8ca97cfe4c8e200a6d7228e725d1",
+        "ref": "ghcr.io/tuna-os/installer:albacore-gnome-20261212",
+        "sha256": "sha256:9746e529680b5f9ab2e9d218688cd63e5b61ca4dcb8868af499339538418c67e",
+        "sizeBytes": 16647209472
       },
       "publication": {
         "ref": "ghcr.io/tuna-os/albacore:gnome",
