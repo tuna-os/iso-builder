@@ -1,0 +1,44 @@
+{
+  "_comment": [
+    "Where tunaOS publishes the prepared installer images, and who may sign them.",
+    "This is the one place that names them: scripts/pin-installer-images.py reads it.",
+    "Source: tunaOS .github/workflows/image-installer.yml ('Publish the installer image by digest').",
+    "That job pushes ghcr.io/<owner>/installer:<cell tag>-<YYYYMMDD>, where the cell tag is the",
+    "cell name with ':' as '-' (albacore:gnome -> albacore-gnome-20261212). A BuildStream sibling",
+    "calls the same workflow at a commit SHA and pushes to ghcr.io/<owner>/<repo>-installer.",
+    "The signers match tuna-os/media-writer helper/internal/engine/signers.go and the tacklebox",
+    "write-medium defaults (docs/write-medium.md). Not final: tunaOS is adding scheduled",
+    "publishing; if it adds a moving tag or renames the repository, change this file only."
+  ],
+  "schemaVersion": 1,
+  "tagPattern": "^(?P<cellTag>[a-z0-9][a-z0-9.-]*?)-(?P<date>[0-9]{8})$",
+  "platform": "linux/amd64",
+  "oidcIssuer": "https://token.actions.githubusercontent.com",
+  "receiptPredicateType": "https://tunaos.dev/installer/receipt/v1",
+  "repositories": {
+    "ghcr.io/tuna-os/installer": {
+      "identityRegexp": "^https://github\\.com/tuna-os/tunaOS/\\.github/workflows/image-installer\\.yml@refs/heads/main$",
+      "sourceRepository": "tuna-os/tunaOS",
+      "sourceRef": "refs/heads/main",
+      "identity": "https://github.com/tuna-os/tunaOS/.github/workflows/image-installer.yml@refs/heads/main"
+    },
+    "ghcr.io/tuna-os/brussels-installer": {
+      "identityRegexp": "^https://github\\.com/tuna-os/tunaOS/\\.github/workflows/image-installer\\.yml@[0-9a-f]{40}$",
+      "sourceRepository": "tuna-os/brussels",
+      "sourceRef": "refs/heads/main",
+      "identity": "https://github.com/tuna-os/tunaOS/.github/workflows/image-installer.yml (run of tuna-os/brussels refs/heads/main)"
+    },
+    "ghcr.io/tuna-os/tromso-installer": {
+      "identityRegexp": "^https://github\\.com/tuna-os/tunaOS/\\.github/workflows/image-installer\\.yml@[0-9a-f]{40}$",
+      "sourceRepository": "tuna-os/tromso",
+      "sourceRef": "refs/heads/main",
+      "identity": "https://github.com/tuna-os/tunaOS/.github/workflows/image-installer.yml (run of tuna-os/tromso refs/heads/main)"
+    },
+    "ghcr.io/tuna-os/ohio-installer": {
+      "identityRegexp": "^https://github\\.com/tuna-os/tunaOS/\\.github/workflows/image-installer\\.yml@[0-9a-f]{40}$",
+      "sourceRepository": "tuna-os/ohio",
+      "sourceRef": "refs/heads/testing",
+      "identity": "https://github.com/tuna-os/tunaOS/.github/workflows/image-installer.yml (run of tuna-os/ohio refs/heads/testing)"
+    }
+  }
+}

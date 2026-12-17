@@ -71,6 +71,18 @@ clone-report:
 catalog-sync snapshot:
     python3 scripts/sync-catalog-snapshot.py "{{ snapshot }}"
 
+# Pin the newest signed, qualified installer image of each cell into the
+# catalog (scripts/installer-images.json names the repositories and signers),
+# then import it like catalog-sync. Needs network access and cosign. Run it
+# after each catalog-sync: a tunaOS snapshot carries no installer pins.
+pin-installers:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$(mktemp --suffix=.json)"
+    trap 'rm -f "$out"' EXIT
+    python3 scripts/pin-installer-images.py app/public/catalog-snapshot.json -o "$out"
+    python3 scripts/sync-catalog-snapshot.py "$out"
+
 # ── wasm job ───────────────────────────────────────────────────────────────
 
 # Expand native/go.mod's abbreviated tacklebox pin to a full commit SHA via

@@ -1356,12 +1356,12 @@ async function inspect() {
         log(`browser build gated for ${op.request.image} (${op.request.target.platform}): ${reason}`);
         renderFallbackCard(op, `Browser build is gated for this target (${reason}). Run the exact pinned target locally:`);
       }
-      // A pinned installer image replaces the legacy layer build for this
-      // cell: the medium card below is the path, not Build ISO.
+      // A pinned installer image is the default for this cell: the medium
+      // card below is the path. Build ISO stays as the labelled fallback.
       if (op.ready && globalThis.TboxWriteMedium?.installerForEntry(op.catalogEntry)) {
-        $("build").disabled = true;
-        $("stage").textContent = "Image inspected — this cell ships a prepared installer image. Use Download the installer image below.";
-        log(`installer medium pinned for ${op.request.image}: legacy build off`);
+        $("stage").textContent = "Image inspected — this cell ships a prepared installer image. " +
+          `Use Download the installer image below. ${LEGACY_BUILD_FALLBACK_NOTE}`;
+        log(`installer medium pinned for ${op.request.image}: legacy build is the fallback`);
       }
       renderMediumCard();
       updateShare();
@@ -1510,6 +1510,15 @@ function showDeliveryStatus(delivery, bytes, seconds) {
 // once and publishes it as an OCI image on ghcr.io. Cells that carry a pin
 // offer a download here instead of a build: no layer cache, no second copy,
 // and no Customize — the desktop's fixed Flatpak set is baked in.
+//
+// The installer image is the default wherever the catalog pins one. The old
+// path (this tab builds a live ISO from the image's layers) stays offered as
+// a clearly labelled fallback for two :stable promotions after the switch
+// (ADR 0018 retirement sequence, ADR 0016 rings), then it is removed.
+const LEGACY_BUILD_FALLBACK_LABEL = "Build the old live ISO (fallback)";
+const LEGACY_BUILD_FALLBACK_NOTE = "The installer image is the default. The old live ISO build stays " +
+  "for two :stable releases as a fallback, then it is retired.";
+
 function currentInstaller() {
   const entry = currentOp?.catalogEntry;
   const forEntry = globalThis.TboxWriteMedium?.installerForEntry;
@@ -1522,6 +1531,7 @@ function renderMediumCard() {
   const installer = typeof currentInstaller === "function" ? currentInstaller() : null;
   // add/remove, not toggle: the test-only VM harness stubs classList with
   // add/remove/contains.
+  if ($("build")) $("build").textContent = installer ? LEGACY_BUILD_FALLBACK_LABEL : "Build ISO";
   if (installer) card.classList.remove("hidden");
   else card.classList.add("hidden");
   for (const id of ["apps-options", "advanced-options"]) {
@@ -1540,7 +1550,7 @@ function renderMediumCard() {
   $("medium-flatpaks").textContent = ids.length
     ? `Fixed apps for this desktop: ${ids.join(", ")}. Add more from Flathub after you install. No app or setting here changes the image.`
     : "This desktop ships no extra apps. Add more from Flathub after you install.";
-  if ($("build")) $("build").disabled = true;
+  if ($("build")) $("build").disabled = !(currentOp?.ready && operationMatchesForm(currentOp)) || isOperationBusy();
   if ($("medium-download")) $("medium-download").disabled = isOperationBusy();
 }
 
