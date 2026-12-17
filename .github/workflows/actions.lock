@@ -23,7 +23,6 @@ workflows:
     '.github/workflows/govulncheck.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
-    '.github/workflows/ste.yml': []
     '.github/workflows/strict-reuse.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
