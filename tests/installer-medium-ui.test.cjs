@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const appSource = fs.readFileSync(path.join(__dirname, '../app/public/app.js'), 'utf8');
 const quickSource = fs.readFileSync(path.join(__dirname, '../app/public/quick-start.js'), 'utf8');
 const writeMedium = require('../app/public/write-medium.js');
+const legacySource = fs.readFileSync(path.join(__dirname, '../app/public/legacy-fallback.js'), 'utf8');
 const builderConfig = require('../app/public/builder-config.js').validate(
   structuredClone(require('../app/public/builder-config.json')),
 );
@@ -129,6 +130,8 @@ function createAppHarness({ qualStatus = 'qualified', freeGB = 20, withPin = tru
     renderFallbackCard() {},
     updateShare() {},
     watchEngineMemory: () => () => {},
+    observeEngineResets() {},
+    performance: { now: () => 0 },
     showCacheSize() {},
     clearBuildResult() {},
     deepFreeze: (x) => x,
@@ -145,6 +148,7 @@ function createAppHarness({ qualStatus = 'qualified', freeGB = 20, withPin = tru
   context.window = context;
   context.globalThis = context;
   vm.createContext(context);
+  vm.runInContext(legacySource, context);
   vm.runInContext([
     appSlice('rebuildCurrentOperation', 'function syncOperationOptions'),
     appSlice('inspectionStillCurrent', 'async function isoSink'),
@@ -158,11 +162,12 @@ function createAppHarness({ qualStatus = 'qualified', freeGB = 20, withPin = tru
   return { c: context, el, logs };
 }
 
-test('app.js inspect() on a qualified, installer-pinned cell keeps #build disabled after finally', async () => {
+test('app.js inspect() on a qualified, ungated installer-pinned cell enables the fallback-labelled #build', async () => {
   const { c, el } = createAppHarness({ qualStatus: 'qualified', freeGB: 20, withPin: true });
   await c.inspect();
-  assert.equal(el('build').disabled, true, '#build must remain disabled after inspect() finishes');
-  assert.equal(c.currentOp.ready, false, 'legacy build op.ready must be false when installer is pinned');
+  assert.equal(c.currentOp.ready, true);
+  assert.equal(el('build').disabled, false, 'fallback build follows the legacy gates only');
+  assert.equal(el('build').textContent, 'Build the old live ISO (fallback)');
   assert.match(el('stage').textContent, /prepared installer image/i);
   assert.equal(el('mediumcard').classList.contains('hidden'), false);
 });
@@ -175,13 +180,13 @@ test('app.js inspect() on an unqualified or low-storage installer-pinned cell di
   assert.equal(el('mediumcard').classList.contains('hidden'), false);
 });
 
-test('app.js build() refuses to start a legacy build when an installer is pinned', async () => {
-  const { c, el } = createAppHarness({ qualStatus: 'qualified', freeGB: 20, withPin: true });
-  c.rebuildCurrentOperation('ready');
-  c.currentOp.ready = true;
-  await c.build();
-  assert.equal(c.buildCalls, 0);
-  assert.equal(el('build').disabled, true);
+test('app.js build() runs the legacy build on a qualified, ungated installer-pinned cell', async () => {
+  const { c } = createAppHarness({ qualStatus: 'qualified', freeGB: 20, withPin: true });
+  await c.inspect();
+  c.tboxBuildIsoWithResult = async () => { c.buildCalls++; return {}; }; // a stub, not the native export
+  c.tboxIntrospect = async () => {};
+  await c.build({ write: async () => {}, close: async () => {}, abort: async () => {} });
+  assert.equal(c.buildCalls, 1);
 });
 
 async function runQuickStart({ freeGB = 0.5, deviceMemory = 2, mediaWriter = null, qualified = false, sizeBytes = PIN.sizeBytes } = {}) {
@@ -259,6 +264,7 @@ async function runQuickStart({ freeGB = 0.5, deviceMemory = 2, mediaWriter = nul
   context.window = context;
   context.globalThis = context;
   vm.createContext(context);
+  vm.runInContext(legacySource, context);
   vm.runInContext(quickSource, context);
   // Wait for Promise.all([loaded, measureCapability()]).finally(render)
   await new Promise((r) => setTimeout(r, 20));

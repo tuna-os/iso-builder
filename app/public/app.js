@@ -1199,7 +1199,7 @@ async function inspect() {
       // not block the installer path.
       if (globalThis.TboxWriteMedium?.installerForEntry(op.catalogEntry)) {
         $("stage").textContent = "Image inspected — this cell ships a prepared installer image. " +
-          `Use Download the installer image below.${op.ready ? ` ${LEGACY_BUILD_FALLBACK_NOTE}` : ""}`;
+          `Use Download the installer image below.${op.ready ? ` ${globalThis.LEGACY_BUILD_FALLBACK_NOTE}` : ""}`;
         log(`installer medium pinned for ${op.request.image}: ${op.ready ? "legacy build is the fallback" : "legacy build off"}`);
       }
       renderMediumCard();
@@ -1251,7 +1251,7 @@ async function inspect() {
     stopWatch();
     releaseLease();
     setOperationBusy(false, "inspect");
-    $("build").disabled = currentOp !== op || !operationMatchesForm(op) || !op.ready || Boolean(currentInstaller());
+    $("build").disabled = currentOp !== op || !operationMatchesForm(op) || !op.ready;
     showCacheSize();
   }
 }
@@ -1354,9 +1354,6 @@ function showDeliveryStatus(delivery, bytes, seconds) {
 // path (this tab builds a live ISO from the image's layers) stays offered as
 // a clearly labelled fallback for two :stable promotions after the switch
 // (ADR 0018 retirement sequence, ADR 0016 rings), then it is removed.
-const LEGACY_BUILD_FALLBACK_LABEL = "Build the old live ISO (fallback)";
-const LEGACY_BUILD_FALLBACK_NOTE = "The installer image is the default. The old live ISO build stays " +
-  "for two :stable releases as a fallback, then it is retired.";
 
 function currentInstaller() {
   const entry = currentOp?.catalogEntry;
@@ -1370,7 +1367,7 @@ function renderMediumCard() {
   const installer = typeof currentInstaller === "function" ? currentInstaller() : null;
   // add/remove, not toggle: the test-only VM harness stubs classList with
   // add/remove/contains.
-  if ($("build")) $("build").textContent = installer ? LEGACY_BUILD_FALLBACK_LABEL : "Build ISO";
+  if ($("build")) $("build").textContent = installer ? globalThis.LEGACY_BUILD_FALLBACK_LABEL : "Build ISO";
   if (installer) card.classList.remove("hidden");
   else card.classList.add("hidden");
   for (const id of ["apps-options", "advanced-options"]) {
@@ -1578,11 +1575,6 @@ async function build(presetSink = null) {
   if (!currentOp || !currentOp.ready || !operationMatchesForm(currentOp)) {
     log("error: target selection changed or was not inspected — inspect the selected image before building");
     $("stage").textContent = "Inspect required before building.";
-    $("build").disabled = true;
-    return;
-  }
-  if (typeof currentInstaller === "function" && currentInstaller()) {
-    log("installer medium pinned: use Download the installer image instead of Build ISO");
     $("build").disabled = true;
     return;
   }

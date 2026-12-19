@@ -319,7 +319,7 @@
     // The installer image is the default; the old in-tab build stays as a
     // labelled fallback wherever it would have been the route.
     $q('quick-legacy').hidden = busy || !legacyFallback(leaf, r);
-    $q('quick-legacy-note').textContent = LEGACY_BUILD_FALLBACK_NOTE;
+    $q('quick-legacy-note').textContent = globalThis.LEGACY_BUILD_FALLBACK_NOTE || '';
     $q('quick-under').hidden = busy;
     $q('quick-phone').hidden = r.kind !== 'mobile';
     // The phone's own message already names the USB stick.
