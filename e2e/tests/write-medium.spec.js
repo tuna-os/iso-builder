@@ -221,11 +221,14 @@ test.describe("installer medium one-click download", () => {
   });
 
   test("too little storage falls back to the app, never the ready-made ISO", async ({ page }) => {
-    await open(page, { freeGB: 0.000001 });
+    await open(page, { freeGB: 0.000001, deviceMemory: 2 });
     const route = await page.evaluate(() => window.tboxQuickRoute());
     // No prebuilt section in downloads.json and no R2 route for this medium:
     // local instructions are the only fallback left.
     expect(route.kind).toBe("local");
+    await expect(page.locator("#quick-meta")).toContainText("saving this image needs 0.0 GB");
+    await expect(page.locator("#quick-meta")).not.toContainText("enough memory");
+    await expect(page.locator("#quick-meta")).not.toContainText("10 GB");
   });
 });
 
@@ -282,6 +285,9 @@ test.describe("installer medium full builder", () => {
     const saved = await savedBytes(page);
     expect(`sha256:${crypto.createHash("sha256").update(saved).digest("hex")}`).toBe(L.config.sha256);
     expect(await page.evaluate(() => window.__closes)).toBe(1);
+    await page.locator("#introspect").click();
+    await expect(page.locator("#stage")).toContainText("prepared installer image");
+    await expect(page.locator("#build")).toBeDisabled();
   });
 });
 

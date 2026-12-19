@@ -1359,7 +1359,8 @@ async function inspect() {
       }
       // A pinned installer image replaces the legacy layer build for this
       // cell: the medium card below is the path, not Build ISO.
-      if (op.ready && globalThis.TboxWriteMedium?.installerForEntry(op.catalogEntry)) {
+      if (globalThis.TboxWriteMedium?.installerForEntry(op.catalogEntry)) {
+        op.ready = false;
         $("build").disabled = true;
         $("stage").textContent = "Image inspected — this cell ships a prepared installer image. Use Download the installer image below.";
         log(`installer medium pinned for ${op.request.image}: legacy build off`);
@@ -1413,7 +1414,7 @@ async function inspect() {
     stopWatch();
     releaseLease();
     setOperationBusy(false, "inspect");
-    $("build").disabled = currentOp !== op || !operationMatchesForm(op) || !op.ready;
+    $("build").disabled = currentOp !== op || !operationMatchesForm(op) || !op.ready || Boolean(currentInstaller());
     showCacheSize();
   }
 }
@@ -1536,7 +1537,7 @@ function renderMediumCard() {
     `The tab verifies the digest and receipt before it saves.`;
   const leaves = typeof guidedModel !== "undefined" ? guidedModel?.leaves : null;
   const leaf = leaves?.find((l) => l.entry === currentOp?.catalogEntry);
-  const desktop = leaf?.facets.desktop?.[0];
+  const desktop = leaf?.facets.desktop?.[0] || currentOp?.catalogEntry?.facts?.desktop;
   const ids = (BUILDER_CONFIG.desktops.find((d) => d.id === desktop)?.default_flatpaks) || [];
   $("medium-flatpaks").textContent = ids.length
     ? `Fixed apps for this desktop: ${ids.join(", ")}. Add more from Flathub after you install. No app or setting here changes the image.`
@@ -1730,6 +1731,11 @@ async function build(presetSink = null) {
   if (!currentOp || !currentOp.ready || !operationMatchesForm(currentOp)) {
     log("error: target selection changed or was not inspected — inspect the selected image before building");
     $("stage").textContent = "Inspect required before building.";
+    $("build").disabled = true;
+    return;
+  }
+  if (typeof currentInstaller === "function" && currentInstaller()) {
+    log("installer medium pinned: use Download the installer image instead of Build ISO");
     $("build").disabled = true;
     return;
   }
@@ -2054,7 +2060,7 @@ function refreshGuidedPicker() {
       } else $("image").value="";
       if(changed || previous!==$("image").value) invalidateOperation("guided-selection-changed");
       syncInspectAction(); updateShare();
-    },qualification:entry=>({text:catalogQualification(entry).status==="qualified"?"Browser build verified":"Browser build not yet verified"})});
+    },qualification:entry=>({text:globalThis.TboxWriteMedium?.installerForEntry?.(entry)?"Prepared installer image ready":catalogQualification(entry).status==="qualified"?"Browser build verified":"Browser build not yet verified"})});
     globalThis.tboxQuickRefresh?.();
   } catch(error) {
     guidedError=error; guidedModel=null; guidedSelectionIdentity=null; $("image").value="";
@@ -2107,7 +2113,8 @@ function renderEditions() {
     b.dataset.de = de;
     b.dataset.platform = plat;
     b.dataset.status = qualStatus;
-    const subLabel = qualStatus === "qualified" ? "Browser build verified" :
+    const subLabel = globalThis.TboxWriteMedium?.installerForEntry?.(entry) ? "Prepared installer image ready" :
+      qualStatus === "qualified" ? "Browser build verified" :
       qualStatus === "unsupported" ? "Browser build not supported" : "Browser build not yet verified";
     b.textContent = meta.name;
     const description=document.createElement("span"); description.className="desktop-description"; description.textContent=meta.description || "";
