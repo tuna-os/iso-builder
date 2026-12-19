@@ -444,15 +444,6 @@ jobs:
         working-directory: native
         run: go build -o tacklebox-app .
 
-  # Build the engine from the pinned tacklebox. app/public/tbox.wasm is not in
-  # git (#75, #152): the hand-refreshed blob it replaced ("chore(wasm): rebuild
-  # tbox.wasm ...") shipped stale at least once — see 039ce59, "actually ship
-  # the udev-fallback wasm (prior commit captured stale binary)".
-  #
-  # The version comes from native/go.mod's existing tacklebox pin, so
-  # Renovate's digest bumps now move the CLI, the native app and the web
-  # engine together instead of letting the wasm drift on its own.
-
       - name: save Go caches
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
@@ -462,6 +453,14 @@ jobs:
             ${{ steps.go-env.outputs.buildcache }}
           key: go-native-macos-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
 
+  # Build the engine from the pinned tacklebox. app/public/tbox.wasm is not in
+  # git (#75, #152): the hand-refreshed blob it replaced ("chore(wasm): rebuild
+  # tbox.wasm ...") shipped stale at least once — see 039ce59, "actually ship
+  # the udev-fallback wasm (prior commit captured stale binary)".
+  #
+  # The version comes from native/go.mod's existing tacklebox pin, so
+  # Renovate's digest bumps now move the CLI, the native app and the web
+  # engine together instead of letting the wasm drift on its own.
   wasm:
     # full-matrix needs the engine on dispatch; on PR/push it is only for e2e and
     # deploy, which a docs-only change does not need.
