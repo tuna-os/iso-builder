@@ -54,22 +54,22 @@ def test_hosted_disk_reclaim_removes_toolchains_outside_runner_temp(tmp_path):
 
 
 @needs_just
-def test_hosted_disk_check_warns_only_when_free_space_is_below_threshold(tmp_path):
+def test_hosted_disk_check_fails_fast_when_free_space_is_below_threshold(tmp_path):
     size_json = tmp_path / 'size.json'
     size_json.write_text(json.dumps({'iso': {'sizeBytes': 16 * 1024 ** 3}}))
 
     low_env, _ = install_stubs(tmp_path, free_kb=18 * 1024 * 1024)
     low_env['ISO_SIZE_JSON'] = str(size_json)
     low = subprocess.run(['just', 'hosted-disk-check'], cwd=ROOT, env=low_env, text=True, capture_output=True)
-    assert low.returncode == 0, low.stderr
-    assert '::warning::only 18 GiB free for a 16 GiB ISO' in low.stdout
+    assert low.returncode != 0
+    assert '::error::only 18 GiB free for a 16 GiB ISO' in low.stdout
     assert 'runner=karnataka-gpu (#447)' in low.stdout
 
     ok_env, _ = install_stubs(tmp_path, free_kb=40 * 1024 * 1024)
     ok_env['ISO_SIZE_JSON'] = str(size_json)
     ok = subprocess.run(['just', 'hosted-disk-check'], cwd=ROOT, env=ok_env, text=True, capture_output=True)
     assert ok.returncode == 0, ok.stderr
-    assert '::warning::' not in ok.stdout
+    assert '::error::' not in ok.stdout
 
 
 @needs_just
@@ -78,7 +78,7 @@ def test_hosted_disk_check_exits_zero_when_size_json_is_absent(tmp_path):
     env['ISO_SIZE_JSON'] = str(tmp_path / 'missing.json')
     r = subprocess.run(['just', 'hosted-disk-check'], cwd=ROOT, env=env, text=True, capture_output=True)
     assert r.returncode == 0, r.stderr
-    assert '::warning::' not in r.stdout
+    assert '::error::' not in r.stdout
 
 
 def test_strict_reuse_reclaims_and_checks_hosted_disk_before_downloading_iso():

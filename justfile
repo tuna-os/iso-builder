@@ -316,7 +316,7 @@ hosted-disk-reclaim:
     sudo apt-get clean || true
     df -h /
 
-# Warn before downloading a strict ISO artifact on a hosted runner if free
+# Fail before downloading a strict ISO artifact on a hosted runner if free
 # space on RUNNER_TEMP is smaller than the ISO plus guest headroom (#447).
 # Env: ISO_SIZE_JSON (path to JSON containing iso.sizeBytes).
 # Check free disk space on RUNNER_TEMP before downloading a strict ISO.
@@ -330,7 +330,8 @@ hosted-disk-check:
     free_kb=$(df --output=avail -k "$temp" | tail -1)
     need_kb=$(( iso_kb + 6 * 1024 * 1024 ))
     if [ "$free_kb" -lt "$need_kb" ]; then
-      echo "::warning::only $((free_kb / 1048576)) GiB free for a $((iso_kb / 1048576)) GiB ISO (want about $((need_kb / 1048576)) GiB for the download, verified ISO and guest overlay); this cell may hit ENOSPC on a hosted runner. Re-run with runner=karnataka-gpu (#447)."
+      echo "::error::only $((free_kb / 1048576)) GiB free for a $((iso_kb / 1048576)) GiB ISO (want about $((need_kb / 1048576)) GiB for the download, verified ISO and guest overlay); this cell would hit ENOSPC on a hosted runner. Re-run with runner=karnataka-gpu (#447)."
+      exit 1
     fi
 
 # Re-verify the downloaded artifact chunk by chunk and as a whole against the
