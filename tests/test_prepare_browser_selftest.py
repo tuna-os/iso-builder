@@ -509,6 +509,43 @@ def test_main_retains_bounded_payload_format_and_receipt_errors(tmp_path, monkey
     assert len(format_error) <= helper.MAX_DIAGNOSTIC_CHARS + len("...[truncated]")
 
 
+def test_main_extracts_payloads_on_the_runner_volume(tmp_path, monkeypatch):
+    """A multi-GB live payload must not land on a small /tmp tmpfs when CI
+    provides the job-scoped RUNNER_TEMP volume (#447)."""
+    seen = []
+    real_temporary_directory = helper.tempfile.TemporaryDirectory
+
+    def recording_temporary_directory(*args, **kwargs):
+        seen.append(kwargs.get("dir"))
+        return real_temporary_directory(*args, **kwargs)
+
+    monkeypatch.setattr(helper.tempfile, "TemporaryDirectory", recording_temporary_directory)
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir()
+    monkeypatch.setenv("RUNNER_TEMP", str(runner_temp))
+    monkeypatch.setattr(helper, "extract_media_receipts",
+                        lambda *args, **kwargs: ({}, "sha256:" + "0" * 64))
+    monkeypatch.setattr(helper, "validate_inputs",
+                        lambda **kwargs: ({}, {"iso": {"sha256": "sha256:" + "0" * 64},
+                                              "installMode": "plain", "slug": "skipjack-gnome",
+                                              "qualification": "not-assessed"}))
+    for name in ("measurements.json", "browser.json", "manifest.json"):
+        (tmp_path / name).write_text("{}")
+    assert helper.main([
+        "--iso", "unused.iso", "--measurements", str(tmp_path / "measurements.json"),
+        "--browser-evidence", str(tmp_path / "browser.json"),
+        "--manifest", str(tmp_path / "manifest.json"),
+        "--payload-extractor", "unused.py", "--repository", "tuna-os/iso-builder",
+        "--run-id", "1", "--run-attempt", "1", "--source-sha", "a" * 40,
+        "--artifact-id", "2", "--artifact-name", "iso-skipjack-gnome-run1-a1",
+        "--variant", "skipjack", "--flavor", "gnome", "--slug", "skipjack-gnome",
+        "--platform", "linux/amd64", "--out-env", str(tmp_path / "out.env"),
+        "--out-binding", str(tmp_path / "binding.json"),
+        "--out-diagnostics", str(tmp_path / "diagnostics.json"),
+    ]) == 0
+    assert seen == [str(runner_temp)]
+
+
 def install_fake_unsquashfs(tmp_path, monkeypatch, script):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

@@ -726,7 +726,11 @@ def main(argv=None) -> int:
         "payloads": [],
     }
     try:
-        with tempfile.TemporaryDirectory(prefix="browser-iso-receipts-") as payload_dir:
+        # Keep the extracted payloads on the job-scoped runner volume when
+        # CI provides it; /tmp is a small tmpfs on some development hosts.
+        with tempfile.TemporaryDirectory(
+                prefix="browser-iso-receipts-",
+                dir=os.environ.get("RUNNER_TEMP") or None) as payload_dir:
             source, installer = extract_media_receipts(
                 args.iso, args.payload_extractor, payload_dir, diagnostics,
             )

@@ -684,6 +684,7 @@ globalThis.tboxOnProgress = (stage, i, n) => {
     erofs: "Packing the system into the ISO…",
     esp: "Adding the boot files…",
     iso: "Writing the ISO file…",
+    "write-medium": "Writing the installer image…",
   }[stage] || stage;
   if (Number.isFinite(n) && n > 0 && Number.isFinite(i) && i >= 0) {
     $("bar").max = n; $("bar").value = i;
@@ -1358,7 +1359,8 @@ async function inspect() {
       }
       // A pinned installer image replaces the legacy layer build for this
       // cell: the medium card below is the path, not Build ISO.
-      if (op.ready && globalThis.TboxWriteMedium?.installerForEntry(op.catalogEntry)) {
+      if (globalThis.TboxWriteMedium?.installerForEntry(op.catalogEntry)) {
+        op.ready = false;
         $("build").disabled = true;
         $("stage").textContent = "Image inspected — this cell ships a prepared installer image. Use Download the installer image below.";
         log(`installer medium pinned for ${op.request.image}: legacy build off`);
@@ -1412,7 +1414,7 @@ async function inspect() {
     stopWatch();
     releaseLease();
     setOperationBusy(false, "inspect");
-    $("build").disabled = currentOp !== op || !operationMatchesForm(op) || !op.ready;
+    $("build").disabled = currentOp !== op || !operationMatchesForm(op) || !op.ready || Boolean(currentInstaller());
     showCacheSize();
   }
 }
@@ -1463,8 +1465,8 @@ async function checkStorageQuota(op = currentOp) {
   }
 }
 
-async function finishIsoSink(s, name) {
-  await s.w.close();
+async function finishIsoSink(s, name, { alreadyClosed = false } = {}) {
+  if (!alreadyClosed) await s.w.close();
   if (s.kind !== "opfs") return { kind: "picker", status: "stream-closed" };
 
   const f = await s.fh.getFile();
@@ -1535,7 +1537,7 @@ function renderMediumCard() {
     `The tab verifies the digest and receipt before it saves.`;
   const leaves = typeof guidedModel !== "undefined" ? guidedModel?.leaves : null;
   const leaf = leaves?.find((l) => l.entry === currentOp?.catalogEntry);
-  const desktop = leaf?.facets.desktop?.[0];
+  const desktop = leaf?.facets.desktop?.[0] || currentOp?.catalogEntry?.facts?.desktop;
   const ids = (BUILDER_CONFIG.desktops.find((d) => d.id === desktop)?.default_flatpaks) || [];
   $("medium-flatpaks").textContent = ids.length
     ? `Fixed apps for this desktop: ${ids.join(", ")}. Add more from Flathub after you install. No app or setting here changes the image.`
@@ -1577,18 +1579,29 @@ async function mediumDownload() {
   if ($("medium-result")) $("medium-result").textContent = "";
   const name = globalThis.TboxWriteMedium.mediumFileName(installer);
   let s = null;
+  let controller = null;
   try {
-    await window.loadWasm();
+    updateShim();
     const quota = await checkMediumStorage(installer);
     if (quota.blocked) return;
     s = await isoSink(name);
     if (!s) { $("medium-stage").textContent = "Save cancelled."; return; }
-    mediumAbort = async () => { await s?.w?.abort?.().catch(() => {}); };
+    controller = new AbortController();
+    mediumAbort = async () => {
+      controller.abort();
+      await s?.w?.abort?.().catch(() => {});
+    };
+    if (typeof globalThis.tboxWriteMedium !== "function") {
+      $("medium-stage").textContent = "Loading installer engine…";
+      await window.loadWasm();
+    }
     $("medium-stage").textContent = `Fetching ${installer.ref}…`;
     const t0 = performance.now();
     const receipt = await globalThis.TboxWriteMedium.writeInstallerImage({
       installer,
-      write: (u8) => s.w.write(u8),
+      sink: s.w,
+      registry: SHIM,
+      signal: controller.signal,
       onProgress: ({ stage, done, total }) => {
         $("medium-stage").textContent = stage === "verify" ? "Verifying the image…" : `Fetching ${installer.ref}…`;
         const barEl = $("medium-bar");
@@ -1600,7 +1613,7 @@ async function mediumDownload() {
         }
       },
     });
-    const outputDelivery = await finishIsoSink(s, name);
+    const outputDelivery = await finishIsoSink(s, name, { alreadyClosed: true });
     s = null;
     const dt = ((performance.now() - t0) / 1000).toFixed(1);
     currentOp.mediumReceipt = Object.freeze({ ...receipt, ref: installer.ref });
@@ -1612,7 +1625,7 @@ async function mediumDownload() {
     notify("Installer image saved", name);
   } catch (e) {
     if (s?.w?.abort) await s.w.abort().catch(() => {});
-    if (e?.name === "AbortError") {
+    if (controller?.signal.aborted || e?.name === "AbortError") {
       $("medium-stage").textContent = "Save cancelled — no completed save confirmed.";
     } else {
       $("medium-stage").textContent = "Download failed.";
@@ -1718,6 +1731,11 @@ async function build(presetSink = null) {
   if (!currentOp || !currentOp.ready || !operationMatchesForm(currentOp)) {
     log("error: target selection changed or was not inspected — inspect the selected image before building");
     $("stage").textContent = "Inspect required before building.";
+    $("build").disabled = true;
+    return;
+  }
+  if (typeof currentInstaller === "function" && currentInstaller()) {
+    log("installer medium pinned: use Download the installer image instead of Build ISO");
     $("build").disabled = true;
     return;
   }
@@ -2042,7 +2060,7 @@ function refreshGuidedPicker() {
       } else $("image").value="";
       if(changed || previous!==$("image").value) invalidateOperation("guided-selection-changed");
       syncInspectAction(); updateShare();
-    },qualification:entry=>({text:catalogQualification(entry).status==="qualified"?"Browser build verified":"Browser build not yet verified"})});
+    },qualification:entry=>({text:globalThis.TboxWriteMedium?.installerForEntry?.(entry)?"Prepared installer image ready":catalogQualification(entry).status==="qualified"?"Browser build verified":"Browser build not yet verified"})});
     globalThis.tboxQuickRefresh?.();
   } catch(error) {
     guidedError=error; guidedModel=null; guidedSelectionIdentity=null; $("image").value="";
@@ -2095,7 +2113,8 @@ function renderEditions() {
     b.dataset.de = de;
     b.dataset.platform = plat;
     b.dataset.status = qualStatus;
-    const subLabel = qualStatus === "qualified" ? "Browser build verified" :
+    const subLabel = globalThis.TboxWriteMedium?.installerForEntry?.(entry) ? "Prepared installer image ready" :
+      qualStatus === "qualified" ? "Browser build verified" :
       qualStatus === "unsupported" ? "Browser build not supported" : "Browser build not yet verified";
     b.textContent = meta.name;
     const description=document.createElement("span"); description.className="desktop-description"; description.textContent=meta.description || "";

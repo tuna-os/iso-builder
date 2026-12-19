@@ -74,13 +74,20 @@ go test ./...
 
 ## Updating bundled noVNC assets
 
-`vncviewer` embeds a minimal noVNC tree from the pinned commit recorded in
-`vncviewer/assets/VENDORED_VERSION`. To refresh the vendored files from that
-commit, run:
+`vncviewer` embeds a minimal noVNC tree. `vncviewer/assets/vendor.json` is the
+vendor manifest. It records the upstream release, the full commit, the copied
+paths, and the SHA-256 of each vendored file.
+
+To refresh the vendored files from the pinned commit, run:
 
 ```sh
 ./native/vncviewer/update-assets.sh
 ```
 
-The script fetches the pinned commit, copies only the embedded noVNC files, and
-rewrites the version marker and renamed license files.
+The script reads the manifest, fetches the pinned commit, copies only the listed
+paths, and rewrites `vncviewer/assets/VENDORED_VERSION` and the manifest hashes.
+`python3 -m pytest -q tests` checks the manifest offline. A change to a vendored
+file without a matching manifest hash fails `tests/test_novnc_vendor.py`.
+
+To move to a new noVNC release, change `version` and `commit` in `vendor.json`,
+then run the script. Do not edit the vendored files directly.
