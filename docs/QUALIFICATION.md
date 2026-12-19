@@ -87,6 +87,23 @@ in `iso-qualification/receipts/`. Import its output with
 document and then writes the web copy, the native copy, the fallback in
 `catalog.js` and the guided catalog. `just test` runs the `--check` form.
 
+### Installer image pins
+
+The tunaOS snapshot carries no `installer` pins. `just pin-installers` adds
+them after an import: `scripts/pin-installer-images.py` lists the dated
+`<cell>-<YYYYMMDD>` tags of each repository in
+`scripts/installer-images.json`, checks the newest image of each cell
+(contract, `cosign verify`, `cosign verify-attestation` of the receipt, and
+that every stage passed), and pins it on the `linux/amd64` target of that
+cell. A target with no verified image loses its pin. The
+`installer-pins.yml` workflow runs the same steps each day and uploads the
+new snapshot as an artifact when a pin changes. The browser engine checks no signature: it trusts
+the digest that this step pinned.
+
+A pinned cell downloads the installer image by default. The old in-tab ISO
+build stays as a labelled fallback for two `:stable` promotions (ADR 0018),
+then it is removed.
+
 A target is `qualified` only if a committed receipt names its variant and
 flavor. The receipt image digest must also be the current digest of the
 `linux/amd64` target. A `linux/arm64` target uses the receipt of the

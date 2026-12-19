@@ -1152,13 +1152,14 @@ async function inspect() {
         log(`browser build gated for ${op.request.image} (${op.request.target.platform}): ${reason}`);
         renderFallbackCard(op, `Browser build is gated for this target (${reason}). Run the exact pinned target locally:`);
       }
-      // A pinned installer image replaces the legacy layer build for this
-      // cell: the medium card below is the path, not Build ISO.
+      // A pinned installer image is the default for this cell: the medium
+      // card below is the path. Build ISO stays as the labelled fallback.
+      // The stream needs only the file size, so a storage-gated build does
+      // not block the installer path.
       if (globalThis.TboxWriteMedium?.installerForEntry(op.catalogEntry)) {
-        op.ready = false;
-        $("build").disabled = true;
-        $("stage").textContent = "Image inspected — this cell ships a prepared installer image. Use Download the installer image below.";
-        log(`installer medium pinned for ${op.request.image}: legacy build off`);
+        $("stage").textContent = "Image inspected — this cell ships a prepared installer image. " +
+          `Use Download the installer image below.${op.ready ? ` ${globalThis.LEGACY_BUILD_FALLBACK_NOTE}` : ""}`;
+        log(`installer medium pinned for ${op.request.image}: ${op.ready ? "legacy build is the fallback" : "legacy build off"}`);
       }
       renderMediumCard();
       updateShare();
@@ -1209,7 +1210,7 @@ async function inspect() {
     stopWatch();
     releaseLease();
     setOperationBusy(false, "inspect");
-    $("build").disabled = currentOp !== op || !operationMatchesForm(op) || !op.ready || Boolean(currentInstaller());
+    $("build").disabled = currentOp !== op || !operationMatchesForm(op) || !op.ready;
     showCacheSize();
   }
 }
@@ -1307,6 +1308,12 @@ function showDeliveryStatus(delivery, bytes, seconds) {
 // once and publishes it as an OCI image on ghcr.io. Cells that carry a pin
 // offer a download here instead of a build: no layer cache, no second copy,
 // and no Customize — the desktop's fixed Flatpak set is baked in.
+//
+// The installer image is the default wherever the catalog pins one. The old
+// path (this tab builds a live ISO from the image's layers) stays offered as
+// a clearly labelled fallback for two :stable promotions after the switch
+// (ADR 0018 retirement sequence, ADR 0016 rings), then it is removed.
+
 function currentInstaller() {
   const entry = currentOp?.catalogEntry;
   const forEntry = globalThis.TboxWriteMedium?.installerForEntry;
@@ -1319,6 +1326,7 @@ function renderMediumCard() {
   const installer = typeof currentInstaller === "function" ? currentInstaller() : null;
   // add/remove, not toggle: the test-only VM harness stubs classList with
   // add/remove/contains.
+  if ($("build")) $("build").textContent = installer ? globalThis.LEGACY_BUILD_FALLBACK_LABEL : "Build ISO";
   if (installer) card.classList.remove("hidden");
   else card.classList.add("hidden");
   for (const id of ["apps-options", "advanced-options"]) {
@@ -1337,7 +1345,7 @@ function renderMediumCard() {
   $("medium-flatpaks").textContent = ids.length
     ? `Fixed apps for this desktop: ${ids.join(", ")}. Add more from Flathub after you install. No app or setting here changes the image.`
     : "This desktop ships no extra apps. Add more from Flathub after you install.";
-  if ($("build")) $("build").disabled = true;
+  if ($("build")) $("build").disabled = !(currentOp?.ready && operationMatchesForm(currentOp)) || isOperationBusy();
   if ($("medium-download")) $("medium-download").disabled = isOperationBusy();
 }
 
@@ -1526,11 +1534,6 @@ async function build(presetSink = null) {
   if (!currentOp || !currentOp.ready || !operationMatchesForm(currentOp)) {
     log("error: target selection changed or was not inspected — inspect the selected image before building");
     $("stage").textContent = "Inspect required before building.";
-    $("build").disabled = true;
-    return;
-  }
-  if (typeof currentInstaller === "function" && currentInstaller()) {
-    log("installer medium pinned: use Download the installer image instead of Build ISO");
     $("build").disabled = true;
     return;
   }

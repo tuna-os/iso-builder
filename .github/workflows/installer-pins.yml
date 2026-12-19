@@ -1,0 +1,86 @@
+# Keep the catalog's installer image pins in step with what tunaOS publishes.
+#
+# tunaOS CI publishes one signed, qualified installer image per cell on
+# ghcr.io (ADR 0018, image-installer.yml). The browser builder (#664) and
+# Media Writer (#665) write that image by default wherever the catalog pins
+# it. scripts/pin-installer-images.py (`just pin-installers`) finds the newest
+# dated tag per cell, checks the cosign signature and the receipt attestation
+# against scripts/installer-images.json, and pins it; a cell with no verified
+# image loses its pin. When the snapshot changes, this workflow
+# reports the change in the job summary and uploads the new snapshot as an
+# artifact. The workflow has read-only permissions and opens no pull request;
+# a maintainer imports the artifact with `just catalog-sync`.
+name: Installer image pins
+
+on:
+  schedule:
+    # After the tunaOS nightly (06:23 UTC) has had time to publish.
+    - cron: '41 13 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-pins
+  cancel-in-progress: false
+
+jobs:
+  pin:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15"
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Pin the installer images
+        id: pin
+        run: |
+          set -euo pipefail
+          before="$(jq -r .snapshotDigest app/public/catalog-snapshot.json)"
+          # The steps of `just pin-installers`.
+          python3 scripts/pin-installer-images.py app/public/catalog-snapshot.json \
+            -o "$RUNNER_TEMP/catalog-snapshot.json" 2> >(tee "$RUNNER_TEMP/pin.log" >&2)
+          python3 scripts/sync-catalog-snapshot.py "$RUNNER_TEMP/catalog-snapshot.json"
+          python3 scripts/sync-catalog-snapshot.py --check
+          after="$(jq -r .snapshotDigest app/public/catalog-snapshot.json)"
+          echo "digest=$after" >> "$GITHUB_OUTPUT"
+          if [ "$before" = "$after" ]; then
+            echo "The installer pins did not change."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Report the refreshed pins
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          DIGEST: ${{ steps.pin.outputs.digest }}
+        run: |
+          set -euo pipefail
+          {
+            echo "The installer pins changed. Snapshot: \`$DIGEST\`."
+            echo "Download the artifact and run \`just catalog-sync <file>\` to import it."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/pin.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cp app/public/catalog-snapshot.json "$RUNNER_TEMP/catalog-snapshot.out.json"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.pin.outputs.changed == 'true'
+        with:
+          name: catalog-snapshot
+          path: ${{ runner.temp }}/catalog-snapshot.out.json

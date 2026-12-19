@@ -9,6 +9,9 @@
  *                streams its chunks into the file the user picks, verifies
  *                the digest and receipt, and saves one file. The file boots
  *                as an ISO and also works with `dd`. No build, no R2.
+ *                The old in-tab build (route 2) stays under it as a labelled
+ *                fallback until it is retired (ADR 0018: two :stable
+ *                promotions after the installer image became the default).
  *   2. browser:  the legacy path for cells with no installer pin. The catalog
  *                carries a complete qualification receipt
  *                (catalogQualification) AND this browser can build it
@@ -200,6 +203,10 @@
     return { kind: 'local' };
   }
 
+  // The old route, offered under the installer image while it is retired.
+  const USB_DEFAULT_TEXT = $q('quick-usb').textContent;
+  const legacyFallback = (leaf, r) => r.kind === 'installer' && qualified(leaf) && !legacyBlockReason();
+
   function basesFor(leaves, de) {
     const order = guidedModel.facetPresentation.base?.values.map((v) => v.id) || [];
     return leaves.filter((l) => l.facets.desktop[0] === de)
@@ -309,10 +316,19 @@
       : r.kind === 'installer' ? 'Download the installer image' : 'Download ISO';
     $q('quick-download').disabled = busy;
     $q('quick-prebuilt').hidden = busy || r.kind !== 'prebuilt';
+    // The installer image is the default; the old in-tab build stays as a
+    // labelled fallback wherever it would have been the route.
+    $q('quick-legacy').hidden = busy || !legacyFallback(leaf, r);
+    $q('quick-legacy-note').textContent = globalThis.LEGACY_BUILD_FALLBACK_NOTE || '';
     $q('quick-under').hidden = busy;
     $q('quick-phone').hidden = r.kind !== 'mobile';
     // The phone's own message already names the USB stick.
     $q('quick-usb').hidden = r.kind === 'mobile';
+    // The installer image is written whole, so the stick must hold its size
+    // (16.6 GB for albacore:gnome: a nominal 16 GB stick is too small).
+    $q('quick-usb').textContent = r.kind === 'installer'
+      ? `You need a USB stick of ${Math.ceil(r.installer.sizeBytes / 1e9)} GB or larger; everything on it is erased.`
+      : USB_DEFAULT_TEXT;
     $q('quick-customize').hidden = !showCustomize;
     renderApp(leaf, r);
     renderPin(leaf, installer, r);
@@ -639,6 +655,11 @@
     if (r.kind === 'installer') installerDownload(leaf, r.installer);
     else if (r.kind === 'browser') browserBuild(leaf);
     else if (r.kind === 'local') buildOnComputer();
+  });
+  $q('quick-legacy-build').addEventListener('click', () => {
+    if (busy || isOperationBusy()) return;
+    const leaf = selectedLeaf();
+    if (legacyFallback(leaf, route(leaf))) browserBuild(leaf);
   });
   $q('quick-prebuilt').addEventListener('click', () => showResult('done', 'Your download has started.'));
   $q('quick-app-download').addEventListener('click', () => showResult('app', appOpensLinks()
