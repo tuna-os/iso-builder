@@ -76,6 +76,59 @@ def load_measurements(path, iso_digest, iso_size, diagnostic_unqualified=False):
     return m
 
 
+def split_copying(iso, out, slug, chunk_bytes, size, count, digest):
+    chunks, whole = [], hashlib.sha256()
+    with open(iso, 'rb') as src:
+        for i in range(count):
+            name = f'{slug}.iso.part{i:04d}'
+            h, written, want = hashlib.sha256(), 0, min(chunk_bytes, size - i * chunk_bytes)
+            with open(out / name, 'xb') as dst:
+                while written < want:
+                    block = src.read(min(BLOCK, want - written))
+                    if not block:
+                        fail('ISO changed while splitting (short read)')
+                    dst.write(block)
+                    h.update(block)
+                    whole.update(block)
+                    written += len(block)
+            chunks.append({'name': name, 'offset': i * chunk_bytes, 'sizeBytes': written, 'sha256': sha(h)})
+        if src.read(1) or sha(whole) != digest:
+            fail('ISO changed while splitting (hash differs from the pre-split hash)')
+    return chunks
+
+
+def split_consuming(iso, out, slug, chunk_bytes, size, count):
+    """Write chunks last to first, truncating the source after each is durable.
+
+    Peak disk is about one ISO plus one chunk instead of two ISOs (#447). The
+    caller has already hashed the whole ISO against the browser measurement, so
+    that digest is the pre-split one; each chunk is hashed as it is written.
+    """
+    chunks = [None] * count
+    with open(iso, 'r+b') as src:
+        for i in reversed(range(count)):
+            offset = i * chunk_bytes
+            name = f'{slug}.iso.part{i:04d}'
+            h, written, want = hashlib.sha256(), 0, size - offset if i == count - 1 else chunk_bytes
+            src.seek(offset)
+            with open(out / name, 'xb') as dst:
+                while written < want:
+                    block = src.read(min(BLOCK, want - written))
+                    if not block:
+                        fail('ISO changed while splitting (short read)')
+                    dst.write(block)
+                    h.update(block)
+                    written += len(block)
+                dst.flush()
+                os.fsync(dst.fileno())
+            chunks[i] = {'name': name, 'offset': offset, 'sizeBytes': written, 'sha256': sha(h)}
+            os.truncate(iso, offset)
+    if os.path.getsize(iso) != 0:
+        fail('source ISO is not empty after consuming it')
+    Path(iso).unlink()
+    return chunks
+
+
 def split(args):
     iso = Path(args.iso)
     if not SLUG.match(args.slug):
@@ -93,23 +146,10 @@ def split(args):
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
         fail(f'{out} is not empty')
-    chunks, whole = [], hashlib.sha256()
-    with open(iso, 'rb') as src:
-        for i in range(count):
-            name = f'{args.slug}.iso.part{i:04d}'
-            h, written, want = hashlib.sha256(), 0, min(args.chunk_bytes, size - i * args.chunk_bytes)
-            with open(out / name, 'xb') as dst:
-                while written < want:
-                    block = src.read(min(BLOCK, want - written))
-                    if not block:
-                        fail('ISO changed while splitting (short read)')
-                    dst.write(block)
-                    h.update(block)
-                    whole.update(block)
-                    written += len(block)
-            chunks.append({'name': name, 'offset': i * args.chunk_bytes, 'sizeBytes': written, 'sha256': sha(h)})
-        if src.read(1) or sha(whole) != digest:
-            fail('ISO changed while splitting (hash differs from the pre-split hash)')
+    if args.consume_source:
+        chunks = split_consuming(iso, out, args.slug, args.chunk_bytes, size, count)
+    else:
+        chunks = split_copying(iso, out, args.slug, args.chunk_bytes, size, count, digest)
     manifest = {
         'schemaVersion': 1, 'kind': 'candidate-iso-artifact-manifest',
         'qualification': m['qualification'], 'slug': args.slug,
@@ -194,6 +234,8 @@ def main(argv=None):
     s.add_argument('--run-attempt')
     s.add_argument('--sha')
     s.add_argument('--diagnostic-unqualified', choices=('true', 'false'), default='false')
+    s.add_argument('--consume-source', action='store_true',
+                   help='write chunks last to first, truncating the ISO as it goes, then delete it')
     s.set_defaults(fn=split)
     v = sub.add_parser('verify')
     v.add_argument('--dir', required=True)

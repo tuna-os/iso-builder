@@ -76,3 +76,24 @@ def test_failed_disk_check_skips_download_verify_and_guest():
     for name in ('retain ISO as GitHub artifact', 'upload ISO chunks'):
         if name in by_name:
             assert 'hosted-disk-check' not in str(by_name[name].get('if', '')), name
+
+
+def test_gpu_build_drops_profile_and_reclaims_before_split_without_pre_build_reclaim():
+    s = steps(CI, 'full-gpu-build')
+    names = [x.get('name') for x in s]
+    build = next(i for i, x in enumerate(s) if x.get('id') == 'browser-build')
+    profile = names.index('drop browser profile')
+    reclaim = names.index('reclaim hosted-runner disk')
+    split = names.index('retain ISO as GitHub artifact (chunked, sha256-verified)')
+    assert build < profile < reclaim < split
+    assert 'pw-profile-' in s[profile]['run']
+    assert s[reclaim]['run'].strip() == 'just hosted-disk-reclaim'
+    assert 'hosted-disk-reclaim' not in ' '.join(x.get('run', '') for x in s[:build])
+
+
+def test_split_step_passes_strict_roundtrip_test_in_both_jobs():
+    for job in ('full-gpu-build', 'full-matrix'):
+        step = next(x for x in steps(CI, job)
+                    if x.get('name') == 'retain ISO as GitHub artifact (chunked, sha256-verified)')
+        assert step['run'] == 'just iso-artifact-split'
+        assert step['env']['STRICT_ROUNDTRIP_TEST'] == '${{ github.event.inputs.strict_roundtrip_test }}'

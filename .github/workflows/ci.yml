@@ -709,6 +709,22 @@ jobs:
           PAIR: ${{ github.event.inputs.pair }}
         run: just full-build
 
+      - name: disk after build
+        if: always()
+        timeout-minutes: 2
+        run: df -h / "$RUNNER_TEMP"
+
+      # The build is finished, so its browser profile (OPFS) is dead weight.
+      - name: drop browser profile
+        if: ${{ always() && !cancelled() && steps.browser-build.outcome == 'success' }}
+        timeout-minutes: 3
+        run: rm -rf "$RUNNER_TEMP"/pw-profile-*
+
+      - name: reclaim hosted-runner disk
+        if: ${{ always() && !cancelled() && steps.browser-build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: just hosted-disk-reclaim
+
       - name: retain ISO as GitHub artifact (chunked, sha256-verified)
         id: iso-artifact
         if: ${{ always() && !cancelled() && steps.browser-build.outcome == 'success' }}
@@ -716,7 +732,13 @@ jobs:
         env:
           SLUG: ${{ matrix.edition.slug }}
           DIAGNOSTIC_UNQUALIFIED: ${{ github.event.inputs.diagnostic_unqualified }}
+          STRICT_ROUNDTRIP_TEST: ${{ github.event.inputs.strict_roundtrip_test }}
         run: just iso-artifact-split
+
+      - name: disk after split
+        if: always()
+        timeout-minutes: 2
+        run: df -h / "$RUNNER_TEMP"
 
       - name: upload ISO chunks
         id: iso-artifact-upload
@@ -729,6 +751,11 @@ jobs:
           compression-level: 0
           retention-days: ${{ github.event.inputs.retain_iso_artifact_days }}
           if-no-files-found: error
+
+      - name: disk after upload
+        if: always()
+        timeout-minutes: 2
+        run: df -h / "$RUNNER_TEMP"
 
       - name: upload ISO manifest (small, fetch without the ISO)
         if: ${{ always() && !cancelled() && steps.iso-artifact.outcome == 'success' }}
@@ -1023,6 +1050,7 @@ jobs:
         env:
           SLUG: ${{ matrix.edition.slug }}
           DIAGNOSTIC_UNQUALIFIED: ${{ github.event.inputs.diagnostic_unqualified }}
+          STRICT_ROUNDTRIP_TEST: ${{ github.event.inputs.strict_roundtrip_test }}
         run: just iso-artifact-split
 
       - name: upload ISO chunks

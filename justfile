@@ -276,7 +276,13 @@ full-guest-verify:
 iso-artifact-split:
     #!/usr/bin/env bash
     set -euo pipefail
-    python3 scripts/retain-iso-artifact.py split \
+    # Strict runs delete the ISO after the upload anyway, so let the split
+    # consume it chunk by chunk instead of holding two copies (#447).
+    consume=()
+    if [ "${STRICT_ROUNDTRIP_TEST:-false}" = "true" ]; then
+      consume=(--consume-source)
+    fi
+    python3 scripts/retain-iso-artifact.py split "${consume[@]}" \
       --iso "$RUNNER_TEMP/${SLUG}.iso" \
       --measurements "e2e/test-results/build-measurements-qual-evidence-${SLUG}-s1.json" \
       --out "$RUNNER_TEMP/iso-artifact" --slug "$SLUG" \
