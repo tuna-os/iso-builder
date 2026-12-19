@@ -58,3 +58,21 @@ def test_strict_reuse_reclaims_and_checks_hosted_disk_before_downloading_iso():
     assert 'just hosted-disk-reclaim' in s[reclaim]['run']
     assert 'just hosted-disk-check' in s[check]['run']
     assert 'build-measurements-qual-evidence-${SLUG}-s1.json' in s[check]['run']
+
+
+def test_failed_disk_check_skips_download_verify_and_guest():
+    """always() stays true after a failure, so each strict step must test the
+    disk check's outcome itself or ci.yml downloads 16-19 GB into ENOSPC."""
+    s = steps()
+    by_name = {x.get('name'): x for x in s}
+    assert by_name['check free disk for the strict guest'].get('id') == 'hosted-disk-check'
+    for name in (
+        'download ISO artifact again',
+        'verify ISO artifact round trip',
+        'prepare strict inputs from round-tripped media receipts',
+        'verify exact retained ISO under current strict harness',
+    ):
+        assert "steps.hosted-disk-check.outcome != 'failure'" in by_name[name]['if'], name
+    for name in ('retain ISO as GitHub artifact', 'upload ISO chunks'):
+        if name in by_name:
+            assert 'hosted-disk-check' not in str(by_name[name].get('if', '')), name
