@@ -74,7 +74,9 @@ def test_guest_step_installs_what_the_strict_walkthrough_measures_with():
 
 
 def test_job_scoped_cleanup_is_the_last_step_and_always_runs():
-    last = STEPS[-1]
+    # #447: only the failure() report may follow cleanup.
+    steps = STEPS[:-1] if STEPS[-1]['name'] == 'report failure summary' else STEPS
+    last = steps[-1]
     assert last['name'].startswith('cleanup (')
     assert str(last['if']) == 'always()'
     assert 'just ci-cleanup' in last['run']
@@ -83,4 +85,4 @@ def test_job_scoped_cleanup_is_the_last_step_and_always_runs():
     # Every step that reads test-results/ or luks-verify-*/ runs before it.
     for prefix in ('upload browser evidence', 'upload diagnostics', 'upload qualification evidence',
                    'validate + merge qualification evidence', 'label diagnostic output'):
-        assert index(prefix) < len(STEPS) - 1
+        assert index(prefix) < len(steps) - 1

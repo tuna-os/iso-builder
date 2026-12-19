@@ -512,7 +512,7 @@ def test_karnataka_strict_cell_builds_and_uploads_on_hosted_and_only_tests_on_gp
     assert by_id['iso-artifact-upload']['with']['name'] == 'iso-${{ matrix.edition.slug }}-run${{ github.run_id }}-a${{ github.run_attempt }}'
     assert names['upload browser evidence (survives guest failure)']['with']['name'] == \
         'browser-evidence-${{ matrix.edition.slug }}-run${{ github.run_id }}-a${{ github.run_attempt }}'
-    assert build['steps'][-1]['name'].startswith('cleanup')
+    assert [x.get('name', '') for x in build['steps'] if x.get('name') != 'report failure summary'][-1].startswith('cleanup')
 
     assert 'full-gpu-build' in full['needs']
     assert "needs.full-gpu-build.result == 'success' || needs.full-gpu-build.result == 'skipped'" in full['if']
