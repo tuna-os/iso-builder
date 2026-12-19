@@ -14,7 +14,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -213,9 +212,9 @@ func main() {
 		start := func() {
 			done := busyGuard()
 			if managed {
-				go runAdd(img, drive, verifyBoot, persistent, log, status, w, done)
+				go newController(log, status, w, done).Add(img, drive, verifyBoot, persistent)
 			} else {
-				go runBuild(img, drive, verifyBoot, persistent, log, status, w, done)
+				go newController(log, status, w, done).Build(img, drive, verifyBoot, persistent)
 			}
 		}
 
@@ -246,7 +245,7 @@ func main() {
 			return
 		}
 		done := busyGuard()
-		go runVerify(drive, log, status, w, done)
+		go newController(log, status, w, done).Verify(drive)
 	})
 
 	updateBtn := widget.NewButton("Update", func() {
@@ -258,7 +257,7 @@ func main() {
 		}
 		img := visible[imgIdx]
 		done := busyGuard()
-		go runUpdate(img, drive, bootCheckBox.Checked, isPersistent(), log, status, w, done)
+		go newController(log, status, w, done).Update(img, drive, bootCheckBox.Checked, isPersistent())
 	})
 
 	removeEnvEntry := widget.NewEntry()
@@ -278,7 +277,7 @@ func main() {
 					return
 				}
 				done := busyGuard()
-				go runRemove(envID, drive, log, status, w, done)
+				go newController(log, status, w, done).Remove(envID, drive)
 			},
 			w,
 		)
@@ -359,152 +358,36 @@ func main() {
 	w.ShowAndRun()
 }
 
-// handlePrerequisiteError checks whether err is a *PrerequisiteError (a
-// missing dependency this app knows how to fix, e.g. WSL2 or QEMU — see
-// drive.go) and, if so, offers the user a one-click fix instead of a
-// dead-end error message. Returns true if it handled err (caller should
-// not also show a generic failure), false otherwise.
-func handlePrerequisiteError(err error, log *widget.Entry, status *widget.Label, w fyne.Window) bool {
-	var prereq *PrerequisiteError
-	if !errors.As(err, &prereq) {
-		return false
-	}
-	fyne.Do(func() {
-		status.SetText(prereq.Message)
-		dialog.ShowConfirm("Something's missing", prereq.Message+"\n\nClick \""+prereq.FixLabel+"\" to try fixing it automatically.", func(confirmed bool) {
-			if !confirmed {
-				return
-			}
-			go func() {
-				onLine := func(line string) { fyne.Do(func() { log.SetText(log.Text + line + "\n") }) }
-				fixErr := prereq.Fix(onLine)
-				fyne.Do(func() {
-					if fixErr != nil {
-						status.SetText(fixErr.Error())
-					} else {
-						status.SetText("Fixed — try again.")
+// newController builds an operation controller whose events are rendered onto
+// the Fyne widgets. Events arrive on a background goroutine, so every widget
+// touch goes through fyne.Do. done is invoked on EventDone.
+func newController(log *widget.Entry, status *widget.Label, w fyne.Window, done func()) *operationController {
+	c := &operationController{ports: realOperationPorts()}
+	c.emit = func(ev OperationEvent) {
+		switch ev.Kind {
+		case EventLogLine:
+			fyne.Do(func() { log.SetText(log.Text + ev.Text + "\n") })
+		case EventStatus:
+			fyne.Do(func() { status.SetText(ev.Text) })
+		case EventPrerequisiteNeeded:
+			// A missing dependency this app knows how to fix (e.g. WSL2 or
+			// QEMU — see drive.go): offer a one-click fix, not a dead end.
+			prereq := ev.Prereq
+			fyne.Do(func() {
+				status.SetText(prereq.Message)
+				dialog.ShowConfirm("Something's missing", prereq.Message+"\n\nClick \""+prereq.FixLabel+"\" to try fixing it automatically.", func(confirmed bool) {
+					if !confirmed {
+						return
 					}
-				})
-			}()
-		}, w)
-	})
-	return true
-}
-
-// runBuild writes a single-env recipe for img directly to drive.Path via
-// `tacklebox build --yes`, erasing whatever was there before. Use runAdd
-// instead for an already-managed drive (tuna-os/iso-builder#3).
-func runBuild(img curatedImage, drive Drive, verifyBoot, persistent bool, log *widget.Entry, status *widget.Label, w fyne.Window, done func()) {
-	runRecipeCommand("build", "Build", img, drive, verifyBoot, persistent, log, status, w, done)
-}
-
-// runAdd installs img onto drive.Path alongside whatever's already there,
-// via `tacklebox add --yes` — no reformatting. This is the actual
-// differentiator over a one-shot ISO burner (tuna-os/iso-builder#3): a
-// drive tacklebox manages can grow instead of being replaced.
-func runAdd(img curatedImage, drive Drive, verifyBoot, persistent bool, log *widget.Entry, status *widget.Label, w fyne.Window, done func()) {
-	runRecipeCommand("add", "Add", img, drive, verifyBoot, persistent, log, status, w, done)
-}
-
-// runUpdate re-installs img on drive.Path in place, via `tacklebox update
-// --yes` — refreshes an already-installed environment to match the
-// current image, rotating BLS entries and extracting new kernels/initrd
-// as needed (tuna-os/iso-builder#2).
-func runUpdate(img curatedImage, drive Drive, verifyBoot, persistent bool, log *widget.Entry, status *widget.Label, w fyne.Window, done func()) {
-	runRecipeCommand("update", "Update", img, drive, verifyBoot, persistent, log, status, w, done)
-}
-
-// runRecipeCommand is the shared plumbing behind runBuild/runAdd/runUpdate:
-// write a temp recipe for img and hand off to executeTacklebox — the
-// actual platform-specific execution (exec_linux.go runs tacklebox
-// directly; exec_darwin.go/exec_windows.go have to reach a real Linux
-// environment first, see those files' doc comments for why). All UI
-// updates go through fyne.Do since this runs on a background goroutine —
-// Fyne is not safe to touch from anywhere else (see the fyne.Do
-// threading-model warning this code used to trigger before that was
-// fixed).
-//
-// verifyBoot, when true and bootCheckSupported() (only Linux for now —
-// see bootcheck_linux.go), boots the just-written drive in a throwaway
-// QEMU VM after a successful write and confirms it actually reaches
-// userspace, rather than trusting that "tacklebox exited 0" is the whole
-// story.
-func runRecipeCommand(subcommand, verb string, img curatedImage, drive Drive, verifyBoot, persistent bool, log *widget.Entry, status *widget.Label, w fyne.Window, done func()) {
-	recipe, err := writeTempRecipe(img, persistent)
-	if err != nil {
-		fyne.Do(func() { status.SetText("Failed to prepare recipe: " + err.Error()) })
-		fyne.Do(done)
-		return
-	}
-	defer cleanupTempRecipe(recipe)
-
-	onLine := func(line string) {
-		fyne.Do(func() { log.SetText(log.Text + line + "\n") })
-	}
-
-	if err := executeTacklebox(subcommand, recipe, drive.Path, onLine); err != nil {
-		if !handlePrerequisiteError(err, log, status, w) {
-			fyne.Do(func() { status.SetText(verb + " failed: " + err.Error()) })
-		}
-		fyne.Do(done)
-		return
-	}
-
-	if verifyBoot {
-		fyne.Do(func() { status.SetText("Verifying by booting " + drive.Path + " in a VM...") })
-		if err := runBootCheck(drive.Path, onLine); err != nil {
-			if !handlePrerequisiteError(err, log, status, w) {
-				fyne.Do(func() { status.SetText(verb + " succeeded, but the boot check failed: " + err.Error()) })
-			}
+					fix := newController(log, status, w, func() {})
+					go fix.FixPrerequisite(prereq)
+				}, w)
+			})
+		case EventDone:
 			fyne.Do(done)
-			return
 		}
-		fyne.Do(func() { status.SetText("Done — " + drive.Path + " is ready and confirmed bootable.") })
-	} else {
-		fyne.Do(func() { status.SetText("Done — " + drive.Path + " is ready.") })
 	}
-	fyne.Do(done)
-}
-
-// runVerify checks a drive's integrity via `tacklebox verify` — no recipe
-// involved, so it goes through runTackleboxArgs rather than
-// runRecipeCommand (tuna-os/iso-builder#2).
-func runVerify(drive Drive, log *widget.Entry, status *widget.Label, w fyne.Window, done func()) {
-	onLine := func(line string) {
-		fyne.Do(func() { log.SetText(log.Text + line + "\n") })
-	}
-	err := runTackleboxArgs(drive.Path, func(device string) []string {
-		return []string{"verify", device}
-	}, onLine)
-	if err != nil {
-		if !handlePrerequisiteError(err, log, status, w) {
-			fyne.Do(func() { status.SetText("Verify failed: " + err.Error()) })
-		}
-	} else {
-		fyne.Do(func() { status.SetText(drive.Path + " passed verification.") })
-	}
-	fyne.Do(done)
-}
-
-// runRemove removes envID from drive.Path via `tacklebox remove --yes`,
-// reclaiming its space without touching the rest of the drive
-// (tuna-os/iso-builder#2 — the actual "manage a persistent drive" lifecycle,
-// not just build/add).
-func runRemove(envID string, drive Drive, log *widget.Entry, status *widget.Label, w fyne.Window, done func()) {
-	onLine := func(line string) {
-		fyne.Do(func() { log.SetText(log.Text + line + "\n") })
-	}
-	err := runTackleboxArgs(drive.Path, func(device string) []string {
-		return []string{"remove", envID, device, "--yes"}
-	}, onLine)
-	if err != nil {
-		if !handlePrerequisiteError(err, log, status, w) {
-			fyne.Do(func() { status.SetText("Remove failed: " + err.Error()) })
-		}
-	} else {
-		fyne.Do(func() { status.SetText("Removed " + envID + " from " + drive.Path + ".") })
-	}
-	fyne.Do(done)
+	return c
 }
 
 // writeTempRecipe writes a single-env tacklebox recipe and a sibling
