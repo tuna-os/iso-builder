@@ -127,7 +127,7 @@ capture() {
   fi
   DISPLAY="$DISPLAY_NUM" xwd -root -out "$WORK_DIR/$name.xwd" 2>/dev/null
   xwdtopnm "$WORK_DIR/$name.xwd" 2>/dev/null | pnmtopng 2>/dev/null > "$WORK_DIR/$name-full.png"
-  convert "$WORK_DIR/$name-full.png" -crop "${WIDTH}x${HEIGHT}+${X}+${Y}" +repage "$OUT_DIR/$name.png"
+  convert "$WORK_DIR/$name-full.png" -crop "${WIDTH}x${HEIGHT}+${X}+${Y}" +repage -strip "$OUT_DIR/$name.png"
   if [ ! -s "$OUT_DIR/$name.png" ]; then
     echo "!!! screenshot $OUT_DIR/$name.png is missing or empty" >&2
     exit 1

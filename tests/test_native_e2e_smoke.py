@@ -37,3 +37,10 @@ def test_walkthrough_script_is_valid_bash_and_has_assertions():
     text = WALKTHROUGH.read_text()
     assert 'assert_app_alive' in text
     assert 'cmp -s' in text
+
+
+def test_walkthrough_capture_strips_png_timestamps():
+    # Without -strip, convert embeds date chunks, so `cmp -s` between
+    # screenshots differs even when the pixels are identical.
+    line = next(l for l in WALKTHROUGH.read_text().splitlines() if l.lstrip().startswith("convert "))
+    assert '-strip' in line
