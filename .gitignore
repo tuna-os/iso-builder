@@ -26,3 +26,4 @@ app/public/downloads.json
 # cannot read a binary diff, so git tracks none. A local test run writes these.
 __pycache__/
 *.py[cod]
+.npm/
