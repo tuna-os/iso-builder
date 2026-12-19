@@ -13,6 +13,13 @@ function appFunction(name, next) {
   if (start < 0 || end < 0) throw new Error(`missing real app function ${name}`);
   return source.slice(start, end);
 }
+const isoOutputSource = fs.readFileSync(path.join(__dirname, "../../app/public/iso-output.js"), "utf8");
+function isoOutputFunction(name, next) {
+  const start = isoOutputSource.search(new RegExp(`(?:async )?function ${name}\\(`));
+  const end = isoOutputSource.indexOf(next, start);
+  if (start < 0 || end < 0) throw new Error(`missing real iso-output function ${name}`);
+  return isoOutputSource.slice(start, end);
+}
 function deferred() {
   let resolve;
   const promise = new Promise(done => { resolve = done; });
@@ -59,7 +66,8 @@ function app() {
     appFunction("observeEngineResets", "function isOperationBusy"),
     appFunction("rebuildCurrentOperation", "function syncOperationOptions"),
     appFunction("syncOperationOptions", "function operationMatchesForm"),
-    appFunction("finishIsoSink", "function prepareDdi"),
+    isoOutputFunction("finishIsoSink", "if (typeof module"),
+    appFunction("showDeliveryStatus", "function prepareDdi"),
     appFunction("build", "function updateShare"),
   ].join("\n"), context);
   return { c: context, op, sink, trace, element };
