@@ -209,7 +209,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends just erofs-utils
       - run: python -m pip install pytest PyYAML
       - run: python -m pytest -q tests
-      - run: node --test tests/auto-qa-tuner.test.cjs
+      - run: node --test tests/*.test.cjs
       # The strict harness (harness/, moved from tunaOS 371bd482) and the tunaOS
       # tests that cover it. DESELECTED.txt names the ones that check tunaOS
       # repository files rather than harness behaviour.
