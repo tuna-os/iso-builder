@@ -703,7 +703,7 @@ def test_bounded_extractor_timeout_kills_descendant_processes(tmp_path):
     while True:
         try:
             state = stat_path.read_text(encoding="utf-8").split(") ", 1)[1].split(" ", 1)[0]
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             break
         if state == "Z":
             break
