@@ -37,11 +37,14 @@ def _error_lines(results, limit):
                         out.append(_trim(line))
                         if len(out) >= limit:
                             return out
-        for js in sorted(glob.glob(os.path.join(results, '**', 'qual-evidence-*.json'), recursive=True)):
+        for js in sorted(glob.glob(os.path.join(results, '**', '*qual-evidence-*.json'), recursive=True)):
             try:
                 with open(js) as f:
                     data = json.load(f)
-                fail = data.get('failure') if isinstance(data, dict) else None
+                fail = None
+                if isinstance(data, dict):
+                    err = data.get('error')
+                    fail = data.get('failure') or (err.get('message') if isinstance(err, dict) else err)
             except Exception:
                 continue
             if fail:
@@ -69,7 +72,8 @@ def build(args, env):
     lines.append('build exitCode: ' + (', '.join(codes) if codes else 'no build-attempt file'))
     isos = []
     if temp:
-        for p in sorted(glob.glob(os.path.join(temp, f'{args.slug}.iso')) + glob.glob(os.path.join(temp, f'{args.slug}-s*.iso'))):
+        for p in sorted(glob.glob(os.path.join(temp, f'{args.slug}.iso')) + glob.glob(os.path.join(temp, f'{args.slug}-s*.iso'))
+                        + glob.glob(os.path.join(temp, f'{args.slug}-roundtrip.iso'))):
             try:
                 isos.append(f'{os.path.basename(p)} {os.path.getsize(p) / 2**30:.1f} GiB')
             except Exception:

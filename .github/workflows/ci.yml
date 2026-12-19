@@ -1056,6 +1056,7 @@ jobs:
       # nothing sudo-executed here comes from another repository's tip).
 
       - name: verify guest under QEMU (${{ matrix.edition.slug }})
+        id: verify-guest
         if: github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true'
         timeout-minutes: 25
         env:
@@ -1340,9 +1341,27 @@ jobs:
         env:
           SLUG: ${{ matrix.edition.slug }}
           OUTCOME_BROWSER_BUILD: ${{ steps.browser-build.outcome }}
+          OUTCOME_ISO_ARTIFACT: ${{ steps.iso-artifact.outcome }}
+          OUTCOME_ISO_ARTIFACT_UPLOAD: ${{ steps.iso-artifact-upload.outcome }}
+          OUTCOME_HOSTED_DISK_CHECK: ${{ steps.hosted-disk-check.outcome }}
+          OUTCOME_ISO_ROUNDTRIP: ${{ steps.iso-roundtrip.outcome }}
+          OUTCOME_SAME_BYTE_INPUTS: ${{ steps.same-byte-inputs.outcome }}
+          OUTCOME_VERIFY_GUEST: ${{ steps.verify-guest.outcome }}
+          OUTCOME_STRICT_GUEST: ${{ steps.strict-guest.outcome }}
+          OUTCOME_QUALIFICATION_RECEIPT: ${{ steps.qualification-receipt.outcome }}
+          OUTCOME_ATTEST_RECEIPT: ${{ steps.attest-receipt.outcome }}
         run: |
           python3 -I scripts/ci-failure-summary.py --slug "$SLUG" \
             --step browser-build="$OUTCOME_BROWSER_BUILD" \
+            --step iso-artifact="$OUTCOME_ISO_ARTIFACT" \
+            --step iso-artifact-upload="$OUTCOME_ISO_ARTIFACT_UPLOAD" \
+            --step hosted-disk-check="$OUTCOME_HOSTED_DISK_CHECK" \
+            --step iso-roundtrip="$OUTCOME_ISO_ROUNDTRIP" \
+            --step same-byte-inputs="$OUTCOME_SAME_BYTE_INPUTS" \
+            --step verify-guest="$OUTCOME_VERIFY_GUEST" \
+            --step strict-guest="$OUTCOME_STRICT_GUEST" \
+            --step qualification-receipt="$OUTCOME_QUALIFICATION_RECEIPT" \
+            --step attest-receipt="$OUTCOME_ATTEST_RECEIPT" \
             --out "$RUNNER_TEMP/failure-summary-$SLUG.txt"
 
       # Last step, after every upload that reads test-results/ and luks-verify-*/:
