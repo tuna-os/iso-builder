@@ -44,7 +44,25 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
-          cache-dependency-path: ${{ matrix.module }}/go.sum
+          cache: false
+
+      # Go caches: PRs only restore; main saves one copy (#764).
+      - name: locate Go caches
+        id: go-env
+        shell: bash
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "buildcache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: restore Go caches
+        id: go-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-govulncheck-${{ runner.os }}-${{ hashFiles(format('{0}/go.mod', matrix.module), format('{0}/go.sum', matrix.module)) }}
+          restore-keys: go-govulncheck-${{ runner.os }}-
 
       - name: install GUI toolkit deps
         if: matrix.module == 'native'
@@ -62,3 +80,12 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
         run: govulncheck ./...
+
+      - name: save Go caches
+        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-govulncheck-${{ runner.os }}-${{ hashFiles(format('{0}/go.mod', matrix.module), format('{0}/go.sum', matrix.module)) }}
