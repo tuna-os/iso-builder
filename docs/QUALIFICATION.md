@@ -96,8 +96,8 @@ them after an import: `scripts/pin-installer-images.py` lists the dated
 (contract, `cosign verify`, `cosign verify-attestation` of the receipt, and
 that every stage passed), and pins it on the `linux/amd64` target of that
 cell. A target with no verified image loses its pin. The
-`installer-pins.yml` workflow runs the same steps each day and opens a pull
-request when a pin changes. The browser engine checks no signature: it trusts
+`installer-pins.yml` workflow runs the same steps each day and uploads the
+new snapshot as an artifact when a pin changes. The browser engine checks no signature: it trusts
 the digest that this step pinned.
 
 A pinned cell downloads the installer image by default. The old in-tab ISO

@@ -6,14 +6,10 @@
 # it. scripts/pin-installer-images.py (`just pin-installers`) finds the newest
 # dated tag per cell, checks the cosign signature and the receipt attestation
 # against scripts/installer-images.json, and pins it; a cell with no verified
-# image loses its pin. When the snapshot changes, this workflow opens or
-# updates one pull request from the branch automation/installer-pins.
-#
-# Limits of GITHUB_TOKEN:
-# - GitHub does not start pull_request workflows for a pull request that
-#   GITHUB_TOKEN opens or updates. Close and reopen it to run CI.
-# - The repository setting "Allow GitHub Actions to create and approve pull
-#   requests" must be on, or `gh pr create` fails.
+# image loses its pin. When the snapshot changes, this workflow
+# reports the change in the job summary and uploads the new snapshot as an
+# artifact. The workflow has read-only permissions and opens no pull request;
+# a maintainer imports the artifact with `just catalog-sync`.
 name: Installer image pins
 
 on:
@@ -34,20 +30,17 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
-      pull-requests: write
-    env:
-      BRANCH: automation/installer-pins
     steps:
-      - uses: actions/checkout@v7.0.1  # zizmor: ignore[artipacked] the last step pushes the pin branch with these credentials
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15"
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26
-      - uses: sigstore/cosign-installer@v4.1.4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
         with:
           cosign-release: v3.1.6
 
@@ -70,38 +63,24 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Open or update the pull request
+      - name: Report the refreshed pins
         if: steps.pin.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.pin.outputs.digest }}
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$BRANCH"
-          git add app/public native/catalog-snapshot.json
-          git commit --quiet -m "chore(catalog): refresh the installer image pins" -m "Snapshot $DIGEST."
-          git push --force origin "$BRANCH"
-          body="$RUNNER_TEMP/body.md"
           {
-            echo "The scheduled installer pin refresh found new or removed installer images."
-            echo
-            echo "- Snapshot: \`$DIGEST\`"
-            echo "- Each pin passed \`cosign verify\` and \`cosign verify-attestation\` (receipt v1) with the signer in \`scripts/installer-images.json\`."
+            echo "The installer pins changed. Snapshot: \`$DIGEST\`."
+            echo "Download the artifact and run \`just catalog-sync <file>\` to import it."
             echo
             echo '```'
             cat "$RUNNER_TEMP/pin.log"
             echo '```'
-            echo
-            echo "**CI did not start on this pull request.** GitHub does not run workflows for a pull request that GITHUB_TOKEN opens or updates. Close and reopen it to run CI before you merge."
-            echo
-            echo "Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          } > "$body"
-          number="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
-          if [ -n "$number" ]; then
-            gh pr edit "$number" --body-file "$body"
-          else
-            gh pr create --base main --head "$BRANCH" \
-              --title "chore(catalog): refresh the installer image pins" --body-file "$body"
-          fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          cp app/public/catalog-snapshot.json "$RUNNER_TEMP/catalog-snapshot.out.json"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.pin.outputs.changed == 'true'
+        with:
+          name: catalog-snapshot
+          path: ${{ runner.temp }}/catalog-snapshot.out.json
