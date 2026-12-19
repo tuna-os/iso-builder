@@ -63,6 +63,12 @@ func SafeWriteTargets() ([]Drive, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lsblk: %w", err)
 	}
+	return parseLSBLK(out)
+}
+
+// parseLSBLK decodes `lsblk -J` output and returns the safe write targets.
+// Pure (no I/O) so recorded lsblk output can be asserted against directly.
+func parseLSBLK(out []byte) ([]Drive, error) {
 	var parsed lsblkOutput
 	if err := json.Unmarshal(out, &parsed); err != nil {
 		return nil, fmt.Errorf("parse lsblk output: %w", err)

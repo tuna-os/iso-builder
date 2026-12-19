@@ -1,6 +1,11 @@
 # Workers static-assets response headers (not served itself):
 # https://developers.cloudflare.com/workers/static-assets/headers/
-#
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src *; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+
 # tunaos.org's download page reads these from the browser, so they are open
 # to every origin. Both are public, credential-free metadata.
 /downloads.json

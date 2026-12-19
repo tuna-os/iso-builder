@@ -85,7 +85,24 @@ That script reads `tunaos.toml`, the published image indexes and the receipts
 in `iso-qualification/receipts/`. Import its output with
 `python3 scripts/sync-catalog-snapshot.py <file>`. The import validates the
 document and then writes the web copy, the native copy, the fallback in
-`app.js` and the guided catalog. `just test` runs the `--check` form.
+`catalog.js` and the guided catalog. `just test` runs the `--check` form.
+
+### Installer image pins
+
+The tunaOS snapshot carries no `installer` pins. `just pin-installers` adds
+them after an import: `scripts/pin-installer-images.py` lists the dated
+`<cell>-<YYYYMMDD>` tags of each repository in
+`scripts/installer-images.json`, checks the newest image of each cell
+(contract, `cosign verify`, `cosign verify-attestation` of the receipt, and
+that every stage passed), and pins it on the `linux/amd64` target of that
+cell. A target with no verified image loses its pin. The
+`installer-pins.yml` workflow runs the same steps each day and uploads the
+new snapshot as an artifact when a pin changes. The browser engine checks no signature: it trusts
+the digest that this step pinned.
+
+A pinned cell downloads the installer image by default. The old in-tab ISO
+build stays as a labelled fallback for two `:stable` promotions (ADR 0018),
+then it is removed.
 
 A target is `qualified` only if a committed receipt names its variant and
 flavor. The receipt image digest must also be the current digest of the
@@ -307,7 +324,7 @@ build, publication or change to download routes.
 
 ## Diagnostic build of an unqualified target (test only)
 
-The browser gate (`catalogQualification` in `app/public/app.js`) refuses each
+The browser gate (`catalogQualification` in `app/public/catalog.js`) refuses each
 target that has incomplete qualification evidence. A target cannot make its first
 evidence through the gate. The `@full` spec can build one named target for
 diagnosis only:

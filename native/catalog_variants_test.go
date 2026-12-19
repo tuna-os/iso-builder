@@ -52,20 +52,21 @@ func TestWebAndNativeCatalogLoadersPreserveVariantFlavorPlatformCoverage(t *test
 		t.Fatalf("loadEmbeddedCatalogSnapshot: %v", err)
 	}
 
-	// Evaluate the web loader directly in Node against ../app/public/app.js and ../app/public/catalog-snapshot.json
+	// Evaluate the web loader directly in Node against ../app/public/catalog.js,
+	// ../app/public/app.js, and ../app/public/catalog-snapshot.json
 	// so we test the actual JS catalog loader behavior rather than regex-scraping source text.
 	nodePath, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatalf("node runtime required for web catalog loader behavioral test: %v", err)
 	}
-	// Reading in Go also makes app.js an input to go test's result cache.
+	// Reading in Go also makes catalog.js and app.js inputs to go test's result cache.
 	appJS, err := os.ReadFile("../app/public/app.js")
 	if err != nil {
 		t.Fatalf("read web loader: %v", err)
 	}
 
 	var configPrefix []byte
-	for _, file := range []string{"builder-config.js", "builder-config-data.js", "flatpak-defaults.js", "setup-safety.js"} {
+	for _, file := range []string{"builder-config.js", "builder-config-data.js", "flatpak-defaults.js", "setup-safety.js", "image-ref.js", "catalog.js"} {
 		configJS, err := os.ReadFile("../app/public/" + file)
 		if err != nil {
 			t.Fatalf("read builder configuration: %v", err)

@@ -71,6 +71,18 @@ clone-report:
 catalog-sync snapshot:
     python3 scripts/sync-catalog-snapshot.py "{{ snapshot }}"
 
+# Pin the newest signed, qualified installer image of each cell into the
+# catalog (scripts/installer-images.json names the repositories and signers),
+# then import it like catalog-sync. Needs network access and cosign. Run it
+# after each catalog-sync: a tunaOS snapshot carries no installer pins.
+pin-installers:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$(mktemp --suffix=.json)"
+    trap 'rm -f "$out"' EXIT
+    python3 scripts/pin-installer-images.py app/public/catalog-snapshot.json -o "$out"
+    python3 scripts/sync-catalog-snapshot.py "$out"
+
 # ── wasm job ───────────────────────────────────────────────────────────────
 
 # Expand native/go.mod's abbreviated tacklebox pin to a full commit SHA via
@@ -276,7 +288,13 @@ full-guest-verify:
 iso-artifact-split:
     #!/usr/bin/env bash
     set -euo pipefail
-    python3 scripts/retain-iso-artifact.py split \
+    # Strict runs delete the ISO after the upload anyway, so let the split
+    # consume it chunk by chunk instead of holding two copies (#447).
+    consume=()
+    if [ "${STRICT_ROUNDTRIP_TEST:-false}" = "true" ]; then
+      consume=(--consume-source)
+    fi
+    python3 scripts/retain-iso-artifact.py split "${consume[@]}" \
       --iso "$RUNNER_TEMP/${SLUG}.iso" \
       --measurements "e2e/test-results/build-measurements-qual-evidence-${SLUG}-s1.json" \
       --out "$RUNNER_TEMP/iso-artifact" --slug "$SLUG" \
@@ -301,6 +319,39 @@ iso-artifact-drop-local:
       rm -f "$RUNNER_TEMP/${SLUG}.iso"
     fi
 
+# Reclaim preinstalled hosted-runner toolchains before the strict round trip
+# and guest (#447). Only paths outside RUNNER_TEMP and the workspace are removed.
+# Reclaim preinstalled hosted-runner toolchains before strict verification.
+hosted-disk-reclaim:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    df -h /
+    sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+      /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+      /usr/share/swift /usr/local/share/powershell /opt/az \
+      /usr/local/julia* /usr/lib/google-cloud-sdk /usr/lib/jvm
+    docker system prune --all --force >/dev/null 2>&1 || true
+    sudo apt-get clean || true
+    df -h /
+
+# Fail before downloading a strict ISO artifact on a hosted runner if free
+# space on RUNNER_TEMP is smaller than the ISO plus guest headroom (#447).
+# Env: ISO_SIZE_JSON (path to JSON containing iso.sizeBytes).
+# Check free disk space on RUNNER_TEMP before downloading a strict ISO.
+hosted-disk-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    temp="${RUNNER_TEMP:-/tmp}"
+    df -h / "$temp"
+    [ -n "${ISO_SIZE_JSON:-}" ] && [ -f "$ISO_SIZE_JSON" ] || exit 0
+    iso_kb=$(( $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["iso"]["sizeBytes"])' "$ISO_SIZE_JSON") / 1024 ))
+    free_kb=$(df --output=avail -k "$temp" | tail -1)
+    need_kb=$(( iso_kb + 6 * 1024 * 1024 ))
+    if [ "$free_kb" -lt "$need_kb" ]; then
+      echo "::error::only $((free_kb / 1048576)) GiB free for a $((iso_kb / 1048576)) GiB ISO (want about $((need_kb / 1048576)) GiB for the download, verified ISO and guest overlay); this cell would hit ENOSPC on a hosted runner. Re-run with runner=karnataka-gpu (#447)."
+      exit 1
+    fi
+
 # Re-verify the downloaded artifact chunk by chunk and as a whole against the
 # browser measurement, and write the step summary. Env: SLUG, ARTIFACT,
 # ISO_SHA256, ARTIFACT_ID, STRICT_ROUNDTRIP_TEST, RETAIN_ISO_ARTIFACT_DAYS.
@@ -310,18 +361,15 @@ iso-artifact-verify:
     set -euo pipefail
     output_args=()
     if [ "$STRICT_ROUNDTRIP_TEST" = "true" ]; then
-      output_args=(--output "$RUNNER_TEMP/${SLUG}-roundtrip.iso")
+      # Reassemble in place: each verified chunk is unlinked as the ISO is
+      # written, so the strict route never holds the chunks and a full second
+      # copy at once. A 16 GB ISO ran out of disk that way (#447, run
+      # 42895481162). The manifest is the only chunk metadata left behind.
+      output_args=(--output "$RUNNER_TEMP/${SLUG}-roundtrip.iso" --consume)
     fi
     python3 scripts/retain-iso-artifact.py verify --dir "$RUNNER_TEMP/iso-roundtrip" \
       --diagnostic-unqualified "${DIAGNOSTIC_UNQUALIFIED:-false}" \
       --expected-sha256 "$ISO_SHA256" "${output_args[@]}" > "$RUNNER_TEMP/iso-roundtrip-result.json"
-    # The strict route boots the reassembled ISO and later reads only the
-    # manifest, so the verified chunks are a second full copy of the ISO on
-    # the runner's one disk. A 13.5 GB ISO left 47 GB free with them kept
-    # (run 42894110929); a 16 GB ISO ran out (run 42895481162).
-    if [ "$STRICT_ROUNDTRIP_TEST" = "true" ]; then
-      find "$RUNNER_TEMP/iso-roundtrip" -maxdepth 1 -type f -name '*.part*' -delete
-    fi
     {
       echo "### ISO retained as GitHub artifact (observed, not qualified)"
       echo ""
