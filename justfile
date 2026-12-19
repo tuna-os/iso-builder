@@ -301,6 +301,38 @@ iso-artifact-drop-local:
       rm -f "$RUNNER_TEMP/${SLUG}.iso"
     fi
 
+# Reclaim preinstalled hosted-runner toolchains before the strict round trip
+# and guest (#447). Only paths outside RUNNER_TEMP and the workspace are removed.
+# Reclaim preinstalled hosted-runner toolchains before strict verification.
+hosted-disk-reclaim:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    df -h /
+    sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+      /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+      /usr/share/swift /usr/local/share/powershell /opt/az \
+      /usr/local/julia* /usr/lib/google-cloud-sdk /usr/lib/jvm
+    docker system prune --all --force >/dev/null 2>&1 || true
+    sudo apt-get clean || true
+    df -h /
+
+# Warn before downloading a strict ISO artifact on a hosted runner if free
+# space on RUNNER_TEMP is smaller than the ISO plus guest headroom (#447).
+# Env: ISO_SIZE_JSON (path to JSON containing iso.sizeBytes).
+# Check free disk space on RUNNER_TEMP before downloading a strict ISO.
+hosted-disk-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    temp="${RUNNER_TEMP:-/tmp}"
+    df -h / "$temp"
+    [ -n "${ISO_SIZE_JSON:-}" ] && [ -f "$ISO_SIZE_JSON" ] || exit 0
+    iso_kb=$(( $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["iso"]["sizeBytes"])' "$ISO_SIZE_JSON") / 1024 ))
+    free_kb=$(df --output=avail -k "$temp" | tail -1)
+    need_kb=$(( iso_kb + 6 * 1024 * 1024 ))
+    if [ "$free_kb" -lt "$need_kb" ]; then
+      echo "::warning::only $((free_kb / 1048576)) GiB free for a $((iso_kb / 1048576)) GiB ISO (want about $((need_kb / 1048576)) GiB for the download, verified ISO and guest overlay); this cell may hit ENOSPC on a hosted runner. Re-run with runner=karnataka-gpu (#447)."
+    fi
+
 # Re-verify the downloaded artifact chunk by chunk and as a whole against the
 # browser measurement, and write the step summary. Env: SLUG, ARTIFACT,
 # ISO_SHA256, ARTIFACT_ID, STRICT_ROUNDTRIP_TEST, RETAIN_ISO_ARTIFACT_DAYS.

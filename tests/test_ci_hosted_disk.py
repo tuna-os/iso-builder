@@ -4,11 +4,12 @@ from pathlib import Path
 import yaml
 
 CI = Path(__file__).parents[1] / '.github/workflows/ci.yml'
+STRICT_REUSE = Path(__file__).parents[1] / '.github/workflows/strict-reuse.yml'
 
 
-def steps():
-    wf = yaml.safe_load(CI.read_text())
-    return wf['jobs']['full-matrix']['steps']
+def steps(path=CI, job='full-matrix'):
+    wf = yaml.safe_load(path.read_text())
+    return wf['jobs'][job]['steps']
 
 
 def test_reclaim_runs_after_build_before_roundtrip_and_skips_karnataka():
@@ -42,3 +43,18 @@ def test_free_disk_check_uses_manifest_size_not_the_dropped_original():
     assert '$SLUG.iso' not in run
     assert 'iso-artifact-manifest.json' in run
     assert 'iso_kb * 2' not in run
+
+
+def test_strict_reuse_reclaims_and_checks_hosted_disk_before_downloading_iso():
+    s = steps(STRICT_REUSE, 'strict-reuse')
+    names = [x.get('name') for x in s]
+    evidence = names.index("download the producer's browser evidence (ISO hash, measurements)")
+    reclaim = names.index('free hosted-runner disk before round trip and guest')
+    check = names.index('check free disk for the strict guest')
+    chunks = names.index("download the producer's ISO chunks")
+    assert evidence < reclaim < check < chunks
+    assert "!= 'karnataka-gpu'" in s[reclaim]['if']
+    assert "!= 'karnataka-gpu'" in s[check]['if']
+    assert 'just hosted-disk-reclaim' in s[reclaim]['run']
+    assert 'just hosted-disk-check' in s[check]['run']
+    assert 'build-measurements-qual-evidence-${SLUG}-s1.json' in s[check]['run']
