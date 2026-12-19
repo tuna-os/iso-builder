@@ -1324,15 +1324,6 @@ jobs:
           PAIR: ${{ github.event.inputs.pair }}
         run: just full-validate-evidence
 
-      - name: upload qualification evidence
-        if: ${{ success() && github.event.inputs.strict_roundtrip_test != 'true' }}
-        timeout-minutes: 10
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: qual-${{ matrix.edition.slug }}-evidence
-          path: e2e/test-results/qual-evidence-${{ matrix.edition.slug }}*.json
-          if-no-files-found: error
-
       # Collect before cleanup removes e2e/test-results; the file lives directly
       # under RUNNER_TEMP, which ci-cleanup does not own.
       - name: summarize failure (before cleanup)
@@ -1363,6 +1354,15 @@ jobs:
             --step qualification-receipt="$OUTCOME_QUALIFICATION_RECEIPT" \
             --step attest-receipt="$OUTCOME_ATTEST_RECEIPT" \
             --out "$RUNNER_TEMP/failure-summary-$SLUG.txt"
+
+      - name: upload qualification evidence
+        if: ${{ success() && github.event.inputs.strict_roundtrip_test != 'true' }}
+        timeout-minutes: 10
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: qual-${{ matrix.edition.slug }}-evidence
+          path: e2e/test-results/qual-evidence-${{ matrix.edition.slug }}*.json
+          if-no-files-found: error
 
       # Last step, after every upload that reads test-results/ and luks-verify-*/:
       # remove what this cell created and nothing else (its multi-GB ISOs under
