@@ -8,7 +8,7 @@ const fs = require("fs");
 const { spawnSync } = require("child_process");
 const { diagnosticRecord } = require("./build-measurements");
 const {
-  diagnosticGrantFromEnv, installDiagnosticGrant, strictObservedGrantFromEnv, installStrictObservedGrant, resolveLiveDigests, resolveLiveOverlayPins, catalogEntryFor, pageImageFor, refreshDiagnosticSnapshot, parseGateRefusal, gateRefusalMessage, gateRefusalSummary,
+  diagnosticGrantFromEnv, installDiagnosticGrant, strictObservedGrantFromEnv, installStrictObservedGrant, resolveLiveDigests, resolveLiveOverlayPins, catalogEntryFor, pageImageFor, refreshDiagnosticSnapshot, parseGateRefusal, gateRefusalMessage, gateRefusalSummary, staleOverlaySummary,
 } = require("./diagnostic-gate");
 const { unqualifiedSkipjackCatalog } = require("./unqualified-catalog-fixture");
 
@@ -307,7 +307,7 @@ test.describe("diagnostic pin refresh", () => {
   const CATALOG = require("../../app/public/catalog-snapshot.json");
   const h = (c) => `sha256:${c.repeat(64)}`;
   // Fake registry transport: same wire protocol as GHCR, no network.
-  function fakeRegistry({ perPlatform = 1, bad = null, overlayBase = h("a") } = {}) {
+  function fakeRegistry({ perPlatform = 1, bad = null, overlayBase = h("a"), overlayStatus = 0 } = {}) {
     const index = { manifests: [
       { digest: h("a"), platform: { os: "linux", architecture: "amd64" } },
       { digest: h("b"), platform: { os: "linux", architecture: "amd64", variant: "v2" } },
@@ -326,6 +326,7 @@ test.describe("diagnostic pin refresh", () => {
       if (url.startsWith("https://ghcr.io/token")) return json({ token: "t" });
       expect(init.headers.Authorization).toBe("Bearer t");
       if (url.endsWith("/manifests/gnome")) return json(index, bad ?? h("1"));
+      if (overlayStatus && url.includes("/live-overlay/manifests/")) return { ok: false, status: overlayStatus };
       if (url.endsWith("/live-overlay/manifests/skipjack-gnome")) return json(overlayIndex, h("2"));
       if (url.endsWith(`/manifests/${h("a")}`)) return json({ config: { digest: h("c") } }, h("a"));
       if (url.endsWith(`/manifests/${h("b")}`)) return json({ config: { digest: h("d") } }, h("b"));
@@ -373,6 +374,30 @@ test.describe("diagnostic pin refresh", () => {
       await expect(resolveLiveOverlayPins({ ...args, fetchImpl: fakeRegistry({ overlayBase }).fetchImpl }))
         .rejects.toThrow(/carries no org\.tunaos\.live-overlay\.base-digest digest/);
     }
+  });
+
+  test("no published overlay resolves to null; other registry errors throw", async () => {
+    const args = { variant: "skipjack", flavor: "gnome", platform: "linux/amd64" };
+    expect(await resolveLiveOverlayPins({ ...args, fetchImpl: fakeRegistry({ overlayStatus: 404 }).fetchImpl })).toBeNull();
+    expect(await resolveLiveOverlayPins({ ...args, platform: "linux/arm64", fetchImpl: fakeRegistry().fetchImpl })).toBeNull();
+    await expect(resolveLiveOverlayPins({ ...args, fetchImpl: fakeRegistry({ overlayStatus: 500 }).fetchImpl })).rejects.toThrow(/failed: 500/);
+    const noToken = async () => ({ ok: false, status: 403 });
+    await expect(resolveLiveOverlayPins({ ...args, fetchImpl: noToken })).rejects.toThrow(/token request failed: 403/);
+  });
+
+  test("an unpinned target: no overlay refreshes, stale overlay throws, fresh overlay is pinned", () => {
+    const entry = CATALOG.targets.find((t) => !t.resolvedInputs.liveOverlayDigest && !t.resolvedInputs.liveOverlayBaseDigest);
+    const live = { indexDigest: h("1"), platformManifestDigest: h("a"), configDigest: h("c") };
+    expect(() => refreshDiagnosticSnapshot(CATALOG, entry.targetKey, live, null)).not.toThrow();
+    let err;
+    try { refreshDiagnosticSnapshot(CATALOG, entry.targetKey, live, { liveOverlayDigest: h("f"), liveOverlayBaseDigest: h("9") }); } catch (e) { err = e; }
+    expect(err.message).toMatch(/the overlay is stale; republish it \(tunaOS live-overlay\.yml\)/);
+    expect(staleOverlaySummary(err.staleOverlay)).toContain(h("9"));
+    expect(staleOverlaySummary(err.staleOverlay)).toContain(h("a"));
+    const fresh = { liveOverlayDigest: h("f"), liveOverlayBaseDigest: h("a") };
+    const { doc, record } = refreshDiagnosticSnapshot(CATALOG, entry.targetKey, live, fresh);
+    expect(doc.targets.find((t) => t.targetKey === entry.targetKey).resolvedInputs).toMatchObject(fresh);
+    expect(record.after).toMatchObject(fresh);
   });
 
   test("replaces only the named target's pins and never touches qualification", () => {
