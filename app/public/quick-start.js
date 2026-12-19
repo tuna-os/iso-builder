@@ -121,6 +121,13 @@
   }
   const mediumStorageBlocked = (installer) =>
     measuredFreeBytes !== null && measuredFreeBytes < mediumNeedBytes(installer);
+  function mediumBlockReason(installer) {
+    if (!capable.ok) return capable.reason;
+    if (installer && mediumStorageBlocked(installer)) {
+      return `This browser can use only ${gb(measuredFreeBytes)} of storage; saving this image needs ${gb(mediumNeedBytes(installer))}.`;
+    }
+    return null;
+  }
 
   // The legacy build path keeps its own gates: the engine is 32-bit
   // WebAssembly and can use up to 4 GiB, and it needs MIN_FREE_GB (app.js)
@@ -183,7 +190,7 @@
     if (!leaf) return { kind: 'local' };
     const installer = installerForLeaf(leaf);
     if (installer && capable.ok && !mediumStorageBlocked(installer)) return { kind: 'installer', installer };
-    if (qualified(leaf) && !legacyBlockReason()) return { kind: 'browser' };
+    if (!installer && qualified(leaf) && !legacyBlockReason()) return { kind: 'browser' };
     if (!installer) {
       const iso = prebuiltFor(leaf);
       if (iso) return { kind: 'prebuilt', iso };
@@ -328,7 +335,7 @@
     } else if (r.kind === 'mobile') {
       meta.textContent = '';
     } else {
-      const blocked = legacyBlockReason();
+      const blocked = installer ? mediumBlockReason(installer) : legacyBlockReason();
       meta.textContent = blocked
         ? `${blocked} You can build it on your computer instead.`
         : 'Not available as a one-click download yet. You can build it on your computer.';
@@ -368,7 +375,9 @@
     if (primary) app.after($q('quick-under')); else app.before($q('quick-under'));
     $q('quick-app-reason').hidden = !primary;
     $q('quick-app-title').hidden = primary;
-    if (primary) $q('quick-app-reason').textContent = qualified(leaf) && legacyBlockReason() ? legacyBlockReason() : 'This one can’t be built in a browser yet.';
+    const installer = installerForLeaf(leaf);
+    const blockReason = installer ? mediumBlockReason(installer) : (qualified(leaf) ? legacyBlockReason() : null);
+    if (primary) $q('quick-app-reason').textContent = blockReason || 'This one can’t be built in a browser yet.';
     $q('quick-app-download').textContent = `Get ${APP_NAME} for ${OS_NAMES[OS.id]}`;
     $q('quick-app-download').href = asset.url;
     const links = appOpensLinks();
