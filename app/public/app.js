@@ -684,6 +684,7 @@ globalThis.tboxOnProgress = (stage, i, n) => {
     erofs: "Packing the system into the ISO…",
     esp: "Adding the boot files…",
     iso: "Writing the ISO file…",
+    "write-medium": "Writing the installer image…",
   }[stage] || stage;
   if (Number.isFinite(n) && n > 0 && Number.isFinite(i) && i >= 0) {
     $("bar").max = n; $("bar").value = i;
@@ -1463,8 +1464,8 @@ async function checkStorageQuota(op = currentOp) {
   }
 }
 
-async function finishIsoSink(s, name) {
-  await s.w.close();
+async function finishIsoSink(s, name, { alreadyClosed = false } = {}) {
+  if (!alreadyClosed) await s.w.close();
   if (s.kind !== "opfs") return { kind: "picker", status: "stream-closed" };
 
   const f = await s.fh.getFile();
@@ -1577,18 +1578,29 @@ async function mediumDownload() {
   if ($("medium-result")) $("medium-result").textContent = "";
   const name = globalThis.TboxWriteMedium.mediumFileName(installer);
   let s = null;
+  let controller = null;
   try {
-    await window.loadWasm();
+    updateShim();
     const quota = await checkMediumStorage(installer);
     if (quota.blocked) return;
     s = await isoSink(name);
     if (!s) { $("medium-stage").textContent = "Save cancelled."; return; }
-    mediumAbort = async () => { await s?.w?.abort?.().catch(() => {}); };
+    controller = new AbortController();
+    mediumAbort = async () => {
+      controller.abort();
+      await s?.w?.abort?.().catch(() => {});
+    };
+    if (typeof globalThis.tboxWriteMedium !== "function") {
+      $("medium-stage").textContent = "Loading installer engine…";
+      await window.loadWasm();
+    }
     $("medium-stage").textContent = `Fetching ${installer.ref}…`;
     const t0 = performance.now();
     const receipt = await globalThis.TboxWriteMedium.writeInstallerImage({
       installer,
-      write: (u8) => s.w.write(u8),
+      sink: s.w,
+      registry: SHIM,
+      signal: controller.signal,
       onProgress: ({ stage, done, total }) => {
         $("medium-stage").textContent = stage === "verify" ? "Verifying the image…" : `Fetching ${installer.ref}…`;
         const barEl = $("medium-bar");
@@ -1600,7 +1612,7 @@ async function mediumDownload() {
         }
       },
     });
-    const outputDelivery = await finishIsoSink(s, name);
+    const outputDelivery = await finishIsoSink(s, name, { alreadyClosed: true });
     s = null;
     const dt = ((performance.now() - t0) / 1000).toFixed(1);
     currentOp.mediumReceipt = Object.freeze({ ...receipt, ref: installer.ref });
@@ -1612,7 +1624,7 @@ async function mediumDownload() {
     notify("Installer image saved", name);
   } catch (e) {
     if (s?.w?.abort) await s.w.abort().catch(() => {});
-    if (e?.name === "AbortError") {
+    if (controller?.signal.aborted || e?.name === "AbortError") {
       $("medium-stage").textContent = "Save cancelled — no completed save confirmed.";
     } else {
       $("medium-stage").textContent = "Download failed.";

@@ -4,29 +4,38 @@
 //
 // The chunks below are a real `tacklebox cmd/mkinstaller` product
 // (feat/write-medium): the spec parses its manifest, config and chunk table
-// itself, serves the decompressed chunk bytes to a mock engine export
-// (window.tboxWriteMedium has the documented write-medium.js signature; the
-// wasm session lands the real one), and asserts the saved bytes hash to the
+// itself, serves the decompressed chunk bytes to a mock matching the real
+// `tboxWriteMedium(ref, opts, sink)` contract (plus real-WASM browser runs
+// against the same fixture layout), and asserts the saved bytes hash to the
 // config's whole-image sha256.
 const { test, expect } = require("@playwright/test");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const zlib = require("node:zlib");
 const { execFileSync } = require("node:child_process");
 
 const LAYOUT = path.join(__dirname, "fixtures", "installer-layout");
 const snapshot = require("../../app/public/catalog-snapshot.json");
 
+function decompressZstd(blob, maxBuffer) {
+  if (typeof zlib.zstdDecompressSync === "function") {
+    return zlib.zstdDecompressSync(blob);
+  }
+  return execFileSync("zstd", ["-dc"], { input: blob, maxBuffer });
+}
+
 function loadLayout() {
   const index = JSON.parse(fs.readFileSync(path.join(LAYOUT, "index.json"), "utf8"));
   const manifestDigest = index.manifests[0].digest;
-  const manifest = JSON.parse(fs.readFileSync(path.join(LAYOUT, "blobs", "sha256", manifestDigest.split(":")[1]), "utf8"));
+  const manifestRaw = fs.readFileSync(path.join(LAYOUT, "blobs", "sha256", manifestDigest.split(":")[1]));
+  const manifest = JSON.parse(manifestRaw.toString("utf8"));
   const cfg = JSON.parse(fs.readFileSync(path.join(LAYOUT, "blobs", "sha256", manifest.config.digest.split(":")[1]), "utf8"));
   const raw = Buffer.concat(manifest.layers.map((layer) => {
     const blob = fs.readFileSync(path.join(LAYOUT, "blobs", "sha256", layer.digest.split(":")[1]));
-    return { blob, layer };
-  }).map(({ blob }) => execFileSync("zstd", ["-dc"], { input: blob, maxBuffer: cfg.totalSize + 1024 })));
-  return { index, manifestDigest, manifest, config: cfg, raw };
+    return decompressZstd(blob, cfg.totalSize + 1024);
+  }));
+  return { index, manifestDigest, manifestRaw, manifest, config: cfg, raw };
 }
 
 const L = loadLayout();
@@ -53,16 +62,21 @@ function catalogWithPin() {
   return doc;
 }
 
-// A mock with the documented write-medium.js engine signature: it checks each
-// chunk against the config table (like the engine's per-chunk check), streams
-// raw bytes in disk order, and returns the whole-image receipt.
+// A mock with the real `tboxWriteMedium(ref, opts, sink)` signature: checks
+// the digest-pinned relay ref and opts object, verifies each chunk against the
+// config table, streams raw bytes in disk order, closes the sink, and returns
+// `{ manifestDigest, totalSize, sha256, chunksWritten, chunksSkipped, readBack }`.
 async function mockEngine(page) {
   await page.addInitScript(({ rawB64, chunks, manifestDigest, sha256 }) => {
     const raw = Uint8Array.from(atob(rawB64), (c) => c.charCodeAt(0));
-    window.tboxWriteMedium = async (args, write, onProgress) => {
-      if (args.manifestDigest !== manifestDigest) throw new Error("mock: manifest digest mismatch");
-      if (args.expectedSha256 !== sha256) throw new Error("mock: expected sha256 mismatch");
-      if (args.sizeBytes !== raw.length) throw new Error("mock: size mismatch");
+    const expectedRef = `relay.tunaos.org/tuna-os/flounder-installer@${manifestDigest}`;
+    window.tboxWriteMedium = async (ref, opts, sink) => {
+      if (ref !== expectedRef) throw new Error(`mock: unexpected ref ${String(ref)}`);
+      if (!opts || typeof opts !== "object" || Array.isArray(opts)) throw new Error("mock: opts must be an object");
+      if (!sink || typeof sink.write !== "function" || typeof sink.close !== "function") {
+        throw new Error("mock: sink must be a writable stream");
+      }
+      if (typeof sink.truncate === "function") await sink.truncate(raw.length);
       const subtle = window.crypto.subtle;
       const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
       let total = 0;
@@ -71,11 +85,20 @@ async function mockEngine(page) {
         const digest = `sha256:${hex(await subtle.digest("SHA-256", bytes))}`;
         if (digest !== chunks[i].sha256) throw new Error(`mock: chunk ${i} digest mismatch`);
         total += bytes.length;
-        onProgress && onProgress("fetch", i + 1, chunks.length);
-        await write(bytes);
+        await sink.write(bytes);
+        if (typeof window.tboxOnProgress === "function") {
+          window.tboxOnProgress("write-medium", total, raw.length);
+        }
       }
-      onProgress && onProgress("verify", 1, 1);
-      return { bytesWritten: total, sha256, manifestDigest };
+      await sink.close();
+      return {
+        manifestDigest,
+        totalSize: total,
+        sha256,
+        chunksWritten: chunks.length,
+        chunksSkipped: 0,
+        readBack: false,
+      };
     };
   }, { rawB64: RAW_B64, chunks: L.config.chunks, manifestDigest: L.manifestDigest, sha256: L.config.sha256 });
 }
@@ -83,11 +106,12 @@ async function mockEngine(page) {
 async function stubPicker(page, store) {
   await page.evaluate(() => {
     window.__written = [];
+    window.__closes = 0;
     window.showSaveFilePicker = async ({ suggestedName }) => ({
       name: suggestedName,
       createWritable: async () => ({
         write: async (u8) => { window.__written.push(...u8); },
-        close: async () => {},
+        close: async () => { window.__closes++; },
         abort: async () => {},
       }),
     });
@@ -170,6 +194,7 @@ test.describe("installer medium one-click download", () => {
     expect(saved.length).toBe(L.config.totalSize);
     expect(`sha256:${crypto.createHash("sha256").update(saved).digest("hex")}`).toBe(L.config.sha256);
     expect(saved.equals(L.raw)).toBe(true);
+    expect(await page.evaluate(() => window.__closes)).toBe(1);
     expect(r2).toEqual([]);
   });
 
@@ -178,8 +203,8 @@ test.describe("installer medium one-click download", () => {
     await stubPicker(page);
     await page.evaluate(() => {
       const real = window.tboxWriteMedium;
-      window.tboxWriteMedium = async (args, write, onProgress) => {
-        const receipt = await real(args, write, onProgress);
+      window.tboxWriteMedium = async (ref, opts, sink) => {
+        const receipt = await real(ref, opts, sink);
         return { ...receipt, sha256: `sha256:${"e".repeat(64)}` };
       };
     });
@@ -242,19 +267,114 @@ test.describe("installer medium full builder", () => {
     await expect(page.locator("#advanced-options")).toBeHidden();
     await page.evaluate(() => {
       window.__written = [];
+      window.__closes = 0;
       window.showSaveFilePicker = async () => ({
         createWritable: async () => ({
           write: async (u8) => { window.__written.push(...u8); },
-          close: async () => {},
+          close: async () => { window.__closes++; },
           abort: async () => {},
         }),
       });
-      window.loadWasm = async () => {};
     });
     await page.locator("#medium-download").click();
     await expect(page.locator("#medium-result")).toContainText(RAW_SHA256, { timeout: 30_000 });
     await expect(page.locator("#medium-result")).toContainText(L.manifestDigest);
     const saved = await savedBytes(page);
     expect(`sha256:${crypto.createHash("sha256").update(saved).digest("hex")}`).toBe(L.config.sha256);
+    expect(await page.evaluate(() => window.__closes)).toBe(1);
+  });
+});
+
+// Production Go WASM + fixture OCI layout served over the relay URL.
+test.describe("installer medium real WASM", () => {
+  test.describe.configure({ timeout: 120_000 });
+
+  async function routeRelayFixture(page) {
+    const relayRequests = [];
+    const directRequests = [];
+    await page.route("https://**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname !== "relay.tunaos.org") {
+        directRequests.push(url.href);
+        return route.abort();
+      }
+      relayRequests.push(url.pathname + url.search);
+      const cors = { "Access-Control-Allow-Origin": "*" };
+      if (url.pathname === "/token") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          headers: cors,
+          body: JSON.stringify({ token: "fixture-token" }),
+        });
+      }
+      if (url.pathname === `/v2/tuna-os/flounder-installer/manifests/${L.manifestDigest}`) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/vnd.oci.image.manifest.v1+json",
+          headers: { ...cors, "Docker-Content-Digest": L.manifestDigest },
+          body: L.manifestRaw,
+        });
+      }
+      const m = /^\/v2\/tuna-os\/flounder-installer\/blobs\/(sha256:[0-9a-f]{64})$/.exec(url.pathname);
+      if (m) {
+        const blobPath = path.join(LAYOUT, "blobs", "sha256", m[1].split(":")[1]);
+        if (fs.existsSync(blobPath)) {
+          return route.fulfill({
+            status: 200,
+            contentType: "application/octet-stream",
+            headers: { ...cors, "Docker-Content-Digest": m[1] },
+            body: fs.readFileSync(blobPath),
+          });
+        }
+      }
+      return route.fulfill({ status: 404, headers: cors, body: "not found" });
+    });
+    return { relayRequests, directRequests };
+  }
+
+  test("real tbox.wasm streams, verifies, and saves via showSaveFilePicker with no R2 or direct GHCR", async ({ page }) => {
+    const { relayRequests, directRequests } = await routeRelayFixture(page);
+    await page.route("**/catalog-snapshot.json", (route) => route.fulfill({ json: catalogWithPin() }));
+    await page.route("**/downloads.json", (route) => route.fulfill({ json: { schemaVersion: 1, prebuilt: {}, mediaWriter: null } }));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "deviceMemory", { value: 2, configurable: true });
+      navigator.storage.estimate = async () => ({ quota: 100e9, usage: 0 });
+      Object.defineProperty(navigator, "userAgentData", { value: { platform: "Linux" }, configurable: true });
+    });
+    await page.goto("/");
+    await page.waitForFunction(() => window.tboxQuickRoute && document.querySelectorAll("#quick-desktops input").length > 0);
+    await stubPicker(page);
+    await page.locator("#quick-download").click();
+    await expect(page.locator("#quick-result-text")).toContainText(L.manifestDigest, { timeout: 60_000 });
+    const resultText = await page.locator("#quick-result-text").textContent();
+    expect(resultText).toContain(RAW_SHA256);
+    const saved = await savedBytes(page);
+    expect(saved.equals(L.raw)).toBe(true);
+    expect(await page.evaluate(() => window.__closes)).toBe(1);
+    expect(directRequests).toEqual([]);
+    expect(relayRequests.some((p) => p.startsWith("/v2/tuna-os/flounder-installer/blobs/"))).toBe(true);
+  });
+
+  test("real tbox.wasm falls back to OPFS and browser download when showSaveFilePicker is absent", async ({ page }) => {
+    const { directRequests } = await routeRelayFixture(page);
+    await page.route("**/catalog-snapshot.json", (route) => route.fulfill({ json: catalogWithPin() }));
+    await page.route("**/downloads.json", (route) => route.fulfill({ json: { schemaVersion: 1, prebuilt: {}, mediaWriter: null } }));
+    await page.addInitScript(() => {
+      delete window.showSaveFilePicker;
+      Object.defineProperty(navigator, "deviceMemory", { value: 2, configurable: true });
+      navigator.storage.estimate = async () => ({ quota: 100e9, usage: 0 });
+      Object.defineProperty(navigator, "userAgentData", { value: { platform: "Linux" }, configurable: true });
+    });
+    await page.goto("/");
+    await page.waitForFunction(() => window.tboxQuickRoute && document.querySelectorAll("#quick-desktops input").length > 0);
+    const downloadPromise = page.waitForEvent("download");
+    await page.locator("#quick-download").click();
+    const download = await downloadPromise;
+    await expect(page.locator("#quick-result-text")).toContainText(L.manifestDigest, { timeout: 60_000 });
+    expect(download.suggestedFilename()).toBe("flounder-synthetic-installer.iso");
+    const dlPath = await download.path();
+    expect(fs.readFileSync(dlPath).equals(L.raw)).toBe(true);
+    expect(directRequests).toEqual([]);
   });
 });
