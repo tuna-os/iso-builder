@@ -135,22 +135,37 @@ jobs:
             echo "sha=$(jq -r .head_sha <<<"$run_json")"
           } >> "$GITHUB_OUTPUT"
 
-      - name: download the producer's ISO chunks
-        timeout-minutes: 30
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: ${{ steps.producer.outputs.name }}
-          path: ${{ runner.temp }}/iso-roundtrip
-          repository: ${{ github.repository }}
-          run-id: ${{ github.event.inputs.reuse_iso_run_id }}
-          github-token: ${{ github.token }}
-
       - name: download the producer's browser evidence (ISO hash, measurements)
         timeout-minutes: 5
         uses: actions/download-artifact@v8.0.2
         with:
           name: browser-evidence-${{ matrix.edition.slug }}-run${{ github.event.inputs.reuse_iso_run_id }}-a${{ github.event.inputs.reuse_iso_attempt }}
           path: e2e/test-results
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.inputs.reuse_iso_run_id }}
+          github-token: ${{ github.token }}
+
+      # Large ISOs (16-19 GB: skipjack-kde, bonito-gnome-nvidia, guppy-gnome)
+      # need the verified ISO and the guest install disk at once, which can
+      # exhaust a stock hosted runner (#447). Reclaim the preinstalled
+      # toolchains before downloading the ISO chunks; karnataka keeps its own
+      # disk.
+      - name: free hosted-runner disk before round trip and guest
+        if: ${{ !cancelled() && github.event.inputs.runner != 'karnataka-gpu' }}
+        timeout-minutes: 10
+        run: just hosted-disk-reclaim
+
+      - name: check free disk for the strict guest
+        if: ${{ !cancelled() && github.event.inputs.runner != 'karnataka-gpu' }}
+        timeout-minutes: 5
+        run: ISO_SIZE_JSON="e2e/test-results/build-measurements-qual-evidence-${SLUG}-s1.json" && export ISO_SIZE_JSON && just hosted-disk-check
+
+      - name: download the producer's ISO chunks
+        timeout-minutes: 30
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ steps.producer.outputs.name }}
+          path: ${{ runner.temp }}/iso-roundtrip
           repository: ${{ github.repository }}
           run-id: ${{ github.event.inputs.reuse_iso_run_id }}
           github-token: ${{ github.token }}
