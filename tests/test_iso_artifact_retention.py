@@ -118,6 +118,28 @@ def test_recipe_drops_verified_chunks_only_on_the_strict_route(tmp_path, iso, st
             (temp / 'iso-roundtrip/manifest.json').read_text())['chunks'])
 
 
+def test_verify_consume_leaves_only_the_manifest(tmp_path, iso):
+    """Strict round trips must not hold the chunks and the reassembled ISO at
+    once; that second full copy is what exhausted hosted runners (#447)."""
+    assert split(tmp_path, iso).returncode == 0
+    out = tmp_path / 'out'
+    restored = tmp_path / 'restored.iso'
+    r = run('verify', '--dir', str(out), '--expected-sha256', digest(iso[1]),
+            '--output', str(restored), '--consume')
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)['consumed'] is True
+    assert restored.read_bytes() == iso[1]
+    assert sorted(p.name for p in out.iterdir()) == ['manifest.json']
+
+
+def test_consume_requires_an_output(tmp_path, iso):
+    assert split(tmp_path, iso).returncode == 0
+    r = run('verify', '--dir', str(tmp_path / 'out'), '--consume')
+    assert r.returncode != 0 and '--consume requires --output' in r.stderr
+    # Refusal happens before any chunk is removed.
+    assert len(list((tmp_path / 'out').glob('*.part*'))) == 3
+
+
 def test_diagnostic_label_is_carried_into_the_manifest(tmp_path, iso):
     r = split(tmp_path, iso, qualification='diagnostic-unqualified')
     assert r.returncode == 0, r.stderr
