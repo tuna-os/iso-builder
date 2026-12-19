@@ -70,5 +70,4 @@ node --test tests/auto-qa-tuner.test.cjs
 python3 -m pytest -q tests/test_auto_qa_tuning.py
 ```
 
-The tests run in the `qualification-contract` check and in `just check`. They
-verify the policy, the tuner, and the rule that no workflow consumes them.
+Both run in the `qualification-contract` check (the node test as its own step) and in `just check`. They verify the policy, the tuner, and the rule that no workflow consumes them.
