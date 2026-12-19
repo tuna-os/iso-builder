@@ -255,12 +255,14 @@ jobs:
 
       # `go test ./...` in native/ does not run the tests of a module that
       # native/go.mod replaces with a directory. safedrives decides which
-      # disks the apps may overwrite, and its tests run nowhere else.
-      - name: go vet and go test (safedrives)
+      # disks the app may overwrite, so every OS job vets and tests it here.
+      - name: go vet (safedrives)
         working-directory: safedrives
-        run: |
-          go vet ./...
-          go test -v -race ./...
+        run: go vet ./...
+
+      - name: go test (safedrives)
+        working-directory: safedrives
+        run: go test -v -race -count=1 ./...
 
       - name: coverage summary
         working-directory: native
@@ -345,6 +347,14 @@ jobs:
         working-directory: native
         run: go test -v -race -coverprofile coverage.out ./...
 
+      - name: go vet (safedrives)
+        working-directory: safedrives
+        run: go vet ./...
+
+      - name: go test (safedrives)
+        working-directory: safedrives
+        run: go test -v -race -count=1 ./...
+
       - name: coverage summary
         working-directory: native
         run: go tool cover -func coverage.out
@@ -379,6 +389,14 @@ jobs:
       - name: go test
         working-directory: native
         run: go test -v -race -coverprofile coverage.out ./...
+
+      - name: go vet (safedrives)
+        working-directory: safedrives
+        run: go vet ./...
+
+      - name: go test (safedrives)
+        working-directory: safedrives
+        run: go test -v -race -count=1 ./...
 
       - name: coverage summary
         working-directory: native
