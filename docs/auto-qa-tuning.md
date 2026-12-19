@@ -13,7 +13,6 @@ The policy tracks the three required checks and the other quality gates:
 - `qualification-contract`, `native-linux`, and `wasm` in `ci.yml`
 - `e2e` in `ci.yml`
 - `actions-security` in `actions-security.yml`
-- `prose` in `ste.yml`
 
 Each gate has an `alert_threshold`, a `min_threshold`, and a
 `max_threshold`. The threshold is the maximum failure rate for that gate.

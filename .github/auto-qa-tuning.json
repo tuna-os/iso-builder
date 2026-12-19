@@ -43,13 +43,6 @@
       "alert_threshold": 0.1,
       "min_threshold": 0.02,
       "max_threshold": 0.3
-    },
-    {
-      "name": "prose",
-      "workflow": ".github/workflows/ste.yml",
-      "alert_threshold": 0.1,
-      "min_threshold": 0.02,
-      "max_threshold": 0.3
     }
   ]
 }
