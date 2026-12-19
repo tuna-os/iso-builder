@@ -125,14 +125,22 @@ capture() {
     echo "!!! unexpected window geometry for $name: ${WIDTH:-?}x${HEIGHT:-?}" >&2
     exit 1
   fi
-  DISPLAY="$DISPLAY_NUM" xwd -root -out "$WORK_DIR/$name.xwd" 2>/dev/null
-  xwdtopnm "$WORK_DIR/$name.xwd" 2>/dev/null | pnmtopng 2>/dev/null > "$WORK_DIR/$name-full.png"
-  convert "$WORK_DIR/$name-full.png" -crop "${WIDTH}x${HEIGHT}+${X}+${Y}" +repage -strip "$OUT_DIR/$name.png"
-  if [ ! -s "$OUT_DIR/$name.png" ]; then
-    echo "!!! screenshot $OUT_DIR/$name.png is missing or empty" >&2
-    exit 1
-  fi
-  colors="$(identify -format '%k' "$OUT_DIR/$name.png")"
+  # The window can be mapped well before Fyne's first paint (software GL on
+  # a slow runner), so retry for up to ~30s before calling it blank.
+  colors=0
+  for _ in $(seq 1 60); do
+    assert_app_alive
+    DISPLAY="$DISPLAY_NUM" xwd -root -out "$WORK_DIR/$name.xwd" 2>/dev/null
+    xwdtopnm "$WORK_DIR/$name.xwd" 2>/dev/null | pnmtopng 2>/dev/null > "$WORK_DIR/$name-full.png"
+    convert "$WORK_DIR/$name-full.png" -crop "${WIDTH}x${HEIGHT}+${X}+${Y}" +repage -strip "$OUT_DIR/$name.png"
+    if [ ! -s "$OUT_DIR/$name.png" ]; then
+      echo "!!! screenshot $OUT_DIR/$name.png is missing or empty" >&2
+      exit 1
+    fi
+    colors="$(identify -format '%k' "$OUT_DIR/$name.png")"
+    [ "${colors:-0}" -gt 5 ] && break
+    sleep 0.5
+  done
   if [ "${colors:-0}" -le 5 ]; then
     echo "!!! screenshot $OUT_DIR/$name.png looks blank (unique colors: ${colors:-0})" >&2
     exit 1
