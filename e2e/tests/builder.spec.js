@@ -16,7 +16,7 @@ const fs = require("fs");
 const { qualifiedCatalogFixture } = require("./qualified-catalog-fixture");
 const { observeLoadedWasm, loadedWasmMeasurement, hashSavedIso, buildOperationIdentity, completedBuildResult, diagnosticRecord, observeRegistryTransfers, observeConsumedBuildInputs, completedInputMeasurements, observeFrontendResponses, browserObservedInputRecord, captureExecutingSource, finalizeExecutingSource } = require("./build-measurements");
 const { removeSavePicker, buildFailedSignature } = require("./full-harness");
-const { diagnosticGrantFromEnv, installDiagnosticGrant, strictObservedGrantFromEnv, installStrictObservedGrant, resolveLiveDigests, resolveLiveOverlayPins, catalogEntryFor, pageImageFor, refreshDiagnosticSnapshot, parseGateRefusal, gateRefusalMessage, gateRefusalSummary } = require("./diagnostic-gate");
+const { diagnosticGrantFromEnv, installDiagnosticGrant, strictObservedGrantFromEnv, installStrictObservedGrant, resolveLiveDigests, resolveLiveOverlayPins, catalogEntryFor, pageImageFor, refreshDiagnosticSnapshot, parseGateRefusal, gateRefusalMessage, gateRefusalSummary, staleOverlaySummary } = require("./diagnostic-gate");
 const { campaignValue, pairEnvironment, digest: pairDigest } = require("./pair-protocol");
 const CATALOG = require("../../app/public/catalog-snapshot.json");
 
@@ -424,11 +424,17 @@ test.describe("iso builder", () => {
       if (!entry) throw new Error(`diagnostic target ${IMAGE} is not in the catalog snapshot`);
       const live = await resolveLiveDigests({ repository: entry.publication.repository, tag: entry.publication.tag, platform: entry.target.platform });
       if (pairProtocol) campaignValue("source", live);
-      const pinnedOverlay = entry.resolvedInputs.liveOverlayDigest || entry.resolvedInputs.liveOverlayBaseDigest;
-      const overlayPins = pinnedOverlay
-        ? await resolveLiveOverlayPins({ variant: entry.target.variant, flavor: entry.target.flavor, platform: entry.target.platform })
-        : null;
-      const refreshed = refreshDiagnosticSnapshot(CATALOG, entry.targetKey, live, overlayPins);
+      // Always look the published overlay up: a target that pins none can still
+      // have a stale one published (run 50549295477), which the engine refuses
+      // only ~20 minutes into the build.
+      const overlayPins = await resolveLiveOverlayPins({ variant: entry.target.variant, flavor: entry.target.flavor, platform: entry.target.platform });
+      let refreshed;
+      try {
+        refreshed = refreshDiagnosticSnapshot(CATALOG, entry.targetKey, live, overlayPins);
+      } catch (err) {
+        if (err.staleOverlay && process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${staleOverlaySummary(err.staleOverlay)}\n`);
+        throw err;
+      }
       if (pairProtocol) {
         const overlay = await resolveLiveDigests({ repository: "ghcr.io/tuna-os/live-overlay",
           tag: `${entry.target.variant}-${entry.target.flavor}`, platform: entry.target.platform });
