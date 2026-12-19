@@ -406,3 +406,28 @@ def test_bound_admits_the_largest_measured_cell():
     # Falsification: set MAX_ISO_BYTES back to 16 GiB; this fails.
     assert m.MAX_ISO_BYTES >= 19_415_322_624
     assert m.MAX_ISO_BYTES <= m.MAX_CHUNKS * m.DEFAULT_CHUNK_BYTES
+
+
+@pytest.mark.skipif(not shutil.which('just'), reason='just not installed')
+@pytest.mark.parametrize('strict', [True, False])
+def test_split_recipe_consumes_the_iso_only_on_the_strict_route(tmp_path, iso, strict):
+    temp = tmp_path / 'temp'
+    temp.mkdir()
+    shutil.copy(iso[0], temp / 'skipjack-gnome.iso')
+    meas_dir = tmp_path / 'work/e2e/test-results'
+    meas_dir.mkdir(parents=True)
+    meas = measurements(tmp_path, iso[1])
+    shutil.copy(meas, meas_dir / 'build-measurements-qual-evidence-skipjack-gnome-s1.json')
+    out_file = tmp_path / 'gh_output'
+    env = {**os.environ, 'RUNNER_TEMP': str(temp), 'SLUG': 'skipjack-gnome',
+           'STRICT_ROUNDTRIP_TEST': str(strict).lower(), 'DIAGNOSTIC_UNQUALIFIED': 'false',
+           'GITHUB_OUTPUT': str(out_file), 'GITHUB_RUN_ID': '7', 'GITHUB_RUN_ATTEMPT': '1',
+           'GITHUB_REPOSITORY': 'tuna-os/iso-builder', 'GITHUB_SHA': 'a' * 40}
+    # The recipe uses repo-relative paths, so run it against a justfile copy next to the fixtures.
+    work = tmp_path / 'work'
+    shutil.copy(ROOT / 'justfile', work / 'justfile')
+    (work / 'scripts').symlink_to(ROOT / 'scripts')
+    r = subprocess.run(['just', 'iso-artifact-split'], cwd=work, env=env, text=True, capture_output=True)
+    assert r.returncode == 0, r.stderr
+    assert (temp / 'skipjack-gnome.iso').exists() is (not strict)
+    assert (temp / 'iso-artifact/manifest.json').exists()
