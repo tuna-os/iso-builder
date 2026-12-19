@@ -107,12 +107,7 @@ if(document.querySelector && globalThis.TboxExperiences) {
 let SHIM = "https://relay.tunaos.org";
 
 function updateShim() {
-  const input = $("shimurl");
-  if (input && input.value.trim()) {
-    SHIM = input.value.trim().replace(/\/+$/, "");
-  } else {
-    SHIM = "https://relay.tunaos.org";
-  }
+  SHIM = resolveRelay($("shimurl")?.value ?? "");
 }
 
 // TEST-ONLY seam for the @full CI spec. A target the catalog marks unqualified
@@ -401,7 +396,7 @@ async function fpSearch(q) {
   }
   $("fpstatus").textContent = "Searching Flathub…";
   try {
-    const r = await fetch(SHIM + "/flathub/search", {
+    const r = await fetch(flathubSearchUrl(SHIM), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query: q, filters: [] }),
@@ -465,7 +460,7 @@ async function pkgSearch(q) {
   const fam = facts?.repoFamily || "fedora";
   if (!q || q.length < 2) { $("pkgresults").innerHTML = ""; return; }
   try {
-    const r = await fetch(`${SHIM}/pkgsearch?q=${encodeURIComponent(q)}&family=${fam}`);
+    const r = await fetch(pkgSearchUrl(SHIM, q, fam));
     const hits = await r.json();
     const box = $("pkgresults");
     box.innerHTML = "";
@@ -1480,7 +1475,7 @@ async function buildDdi(ch) {
     const sb = await fetch("systemd-bootx64.efi");
     if (!sb.ok) throw new Error(`systemd-boot asset: ${sb.status}`);
     const sdboot = new Uint8Array(await sb.arrayBuffer());
-    const base = `${SHIM}/ddi/${ch.id}`;
+    const base = ddiBaseUrl(SHIM, ch.id);
     log(`building from DDI channel ${ch.id} via ${base}`);
     const name = `${ch.id}-live.iso`;
     s = await isoSink(name);
