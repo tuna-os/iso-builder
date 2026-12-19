@@ -65,7 +65,7 @@ var pickerVariantOrder = []variantMeta{
 }
 
 // variant is one base OS in the image matrix, derived from the shared
-// CatalogSnapshot v1 (catalog-snapshot.json) that both app/public/app.js
+// CatalogSnapshot v1 (catalog-snapshot.json) that both app/public/catalog.js
 // and native/catalog.go consume.
 type variant struct {
 	id       string

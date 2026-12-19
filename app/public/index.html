@@ -5,27 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ISO Builder</title>
 <link rel="icon" type="image/png" href="data:,">
-<script>
-  // The bare URL opens the one-click download view, and so does a link that
-  // names only a TunaOS image (?image=tuna-os/<variant>:<flavor>, optionally
-  // with the amd64 ?platform=), as tunaos.org sends: the view opens on that
-  // desktop and base (TBOX_QUICK_IMAGE, read by app.js and quick-start.js).
-  // Any other query parameter (a share link, ?customize=1, a preset) opens
-  // the full builder. Set before first paint so the full builder never
-  // flashes. quick-start.js removes the class when this deployment cannot
-  // offer the quick view or does not offer that image in it.
-  (function () {
-    const q = new URLSearchParams(location.search);
-    const keys = [...q.keys()];
-    const amd64 = (p) => p === "linux/amd64" || p === "x86_64";
-    if (keys.length && keys.every((k) => k === "image" || k === "platform") && q.getAll("image").length === 1 &&
-        q.getAll("platform").length <= 1 && (!q.has("platform") || amd64(q.get("platform")))) {
-      const m = /^(?:(?:ghcr\.io\/)?tuna-os\/)?([a-z0-9-]+):([a-z0-9-]+)$/.exec(q.get("image").trim());
-      if (m) globalThis.TBOX_QUICK_IMAGE = { variant: m[1], flavor: m[2] };
-    }
-    if (!location.search || globalThis.TBOX_QUICK_IMAGE) document.documentElement.classList.add("quick");
-  })();
-</script>
+<script src="quick-init.js"></script>
 <style>
   /* Palette and type shared with tunaos.org (src/css/custom.css and
      src/css/page.module.css there). The two sites sit behind one nav bar and
@@ -585,6 +565,7 @@
 <script src="write-medium.js"></script>
 <script src="setup-safety.js"></script>
 <script src="setup-draft.js"></script>
+<script src="catalog.js"></script>
 <script src="app.js"></script>
 <script src="quick-start.js"></script>
 </body>

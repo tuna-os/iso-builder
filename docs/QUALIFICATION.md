@@ -85,7 +85,7 @@ That script reads `tunaos.toml`, the published image indexes and the receipts
 in `iso-qualification/receipts/`. Import its output with
 `python3 scripts/sync-catalog-snapshot.py <file>`. The import validates the
 document and then writes the web copy, the native copy, the fallback in
-`app.js` and the guided catalog. `just test` runs the `--check` form.
+`catalog.js` and the guided catalog. `just test` runs the `--check` form.
 
 ### Installer image pins
 
@@ -324,7 +324,7 @@ build, publication or change to download routes.
 
 ## Diagnostic build of an unqualified target (test only)
 
-The browser gate (`catalogQualification` in `app/public/app.js`) refuses each
+The browser gate (`catalogQualification` in `app/public/catalog.js`) refuses each
 target that has incomplete qualification evidence. A target cannot make its first
 evidence through the gate. The `@full` spec can build one named target for
 diagnosis only:

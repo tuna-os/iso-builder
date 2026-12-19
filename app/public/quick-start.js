@@ -124,6 +124,13 @@
   }
   const mediumStorageBlocked = (installer) =>
     measuredFreeBytes !== null && measuredFreeBytes < mediumNeedBytes(installer);
+  function mediumBlockReason(installer) {
+    if (!capable.ok) return capable.reason;
+    if (installer && mediumStorageBlocked(installer)) {
+      return `This browser can use only ${gb(measuredFreeBytes)} of storage; saving this image needs ${gb(mediumNeedBytes(installer))}.`;
+    }
+    return null;
+  }
 
   // The legacy build path keeps its own gates: the engine is 32-bit
   // WebAssembly and can use up to 4 GiB, and it needs MIN_FREE_GB (app.js)
@@ -186,7 +193,7 @@
     if (!leaf) return { kind: 'local' };
     const installer = installerForLeaf(leaf);
     if (installer && capable.ok && !mediumStorageBlocked(installer)) return { kind: 'installer', installer };
-    if (qualified(leaf) && !legacyBlockReason()) return { kind: 'browser' };
+    if (!installer && qualified(leaf) && !legacyBlockReason()) return { kind: 'browser' };
     if (!installer) {
       const iso = prebuiltFor(leaf);
       if (iso) return { kind: 'prebuilt', iso };
@@ -344,7 +351,7 @@
     } else if (r.kind === 'mobile') {
       meta.textContent = '';
     } else {
-      const blocked = legacyBlockReason();
+      const blocked = installer ? mediumBlockReason(installer) : legacyBlockReason();
       meta.textContent = blocked
         ? `${blocked} You can build it on your computer instead.`
         : 'Not available as a one-click download yet. You can build it on your computer.';
@@ -384,7 +391,9 @@
     if (primary) app.after($q('quick-under')); else app.before($q('quick-under'));
     $q('quick-app-reason').hidden = !primary;
     $q('quick-app-title').hidden = primary;
-    if (primary) $q('quick-app-reason').textContent = qualified(leaf) && legacyBlockReason() ? legacyBlockReason() : 'This one can’t be built in a browser yet.';
+    const installer = installerForLeaf(leaf);
+    const blockReason = installer ? mediumBlockReason(installer) : (qualified(leaf) ? legacyBlockReason() : null);
+    if (primary) $q('quick-app-reason').textContent = blockReason || 'This one can’t be built in a browser yet.';
     $q('quick-app-download').textContent = `Get ${APP_NAME} for ${OS_NAMES[OS.id]}`;
     $q('quick-app-download').href = asset.url;
     const links = appOpensLinks();
@@ -443,13 +452,15 @@
   // so starting again is faster.
   const CANCELLED_KEY = 'tbox-quick-cancelled';
   let activeSink = null;
+  let activeAbort = null;
   async function cancelBuild() {
     if (!busy) return;
     $q('quick-cancel').disabled = true;
     busy = false; // stop mirroring the engine's stage over this one
     $q('quick-stage').textContent = 'Cancelling…';
     try { sessionStorage.setItem(CANCELLED_KEY, '1'); } catch { /* the reload still stops it */ }
-    await activeSink?.w.abort?.().catch(() => {});
+    activeAbort?.abort();
+    await activeSink?.w?.abort?.().catch(() => {});
     location.reload();
   }
 
@@ -546,17 +557,26 @@
       return;
     }
     if (!sink) return; // save dialog cancelled
+    const controller = new AbortController();
     activeSink = sink;
+    activeAbort = controller;
     setBusy(true);
     clearResult();
     $q('quick-progress').hidden = false;
     $q('quick-cancel').disabled = false;
     $q('quick-stage').textContent = `Fetching ${installer.ref}…`;
     $q('quick-bar').removeAttribute('value');
+    if (typeof updateShim === 'function') updateShim();
     try {
+      if (typeof globalThis.tboxWriteMedium !== 'function' && typeof window.loadWasm === 'function') {
+        $q('quick-stage').textContent = 'Loading installer engine…';
+        await window.loadWasm();
+      }
       const receipt = await globalThis.TboxWriteMedium.writeInstallerImage({
         installer,
-        write: (u8) => sink.w.write(u8),
+        sink: sink.w,
+        registry: typeof SHIM === 'string' ? SHIM : undefined,
+        signal: controller.signal,
         onProgress: ({ stage, done, total }) => {
           $q('quick-stage').textContent = stage === 'verify' ? 'Verifying the image…' : `Fetching ${installer.ref}…`;
           if (Number.isFinite(done) && Number.isFinite(total) && total > 0) {
@@ -565,18 +585,23 @@
           }
         },
       });
-      await finishIsoSink(sink, name);
-      showResult('done', `Saved ${name}. Installer digest ${receipt.installerDigest}, raw sha256 ${receipt.rawSha256}. ` +
+      const outputDelivery = await finishIsoSink(sink, name, { alreadyClosed: true });
+      sink = null;
+      const savedLine = outputDelivery.kind === 'picker'
+        ? `Saved ${name}.`
+        : `Your browser is saving ${name}. Check its downloads.`;
+      showResult('done', `${savedLine} Installer digest ${receipt.installerDigest}, raw sha256 ${receipt.rawSha256}. ` +
         `This file boots as an ISO and also works with dd.`);
     } catch (error) {
-      await sink.w.abort?.().catch(() => {});
-      if (error?.name === 'AbortError') {
+      await sink?.w?.abort?.().catch(() => {});
+      if (controller.signal.aborted || error?.name === 'AbortError') {
         showResult('failed', 'Save cancelled — no completed save confirmed.');
       } else {
         showResult('failed', String(error?.message || error));
       }
     } finally {
       activeSink = null;
+      activeAbort = null;
       setBusy(false);
     }
   }

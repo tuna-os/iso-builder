@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Resolve every image the picker offers against the GHCR manifest API.
 
-The catalog in app/public/app.js and native/catalog.go is typed by hand and
+The catalog in app/public/catalog.js and native/catalog.go is typed by hand and
 mirrors a matrix owned by another repository (tuna-os/tunaos's
 .github/build-config.yml). native/catalog_variants_test.go pins the two local
 copies to each other, which catches a one-sided edit but cannot catch an entry
@@ -109,7 +109,7 @@ def _run_number(value) -> bool:
 def qualification_provenance_complete(entry: dict) -> bool:
     """Minimum consumer admission, not a substitute for receipt verification.
 
-    Two shapes pass, as in app.js catalogQualification: a browser-profile claim,
+    Two shapes pass, as in app/public/catalog.js catalogQualification: a browser-profile claim,
     or the projection of a committed BrowserIsoQualificationReceipt/v1 that the
     tunaOS generator writes. The receipt has no browser profile; its producer
     run binds it to the browser route. A linux/arm64 entry may cite the

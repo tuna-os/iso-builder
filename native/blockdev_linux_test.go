@@ -123,3 +123,46 @@ func TestHumanSize(t *testing.T) {
 		}
 	}
 }
+
+const lsblkUSBAndNVMe = `{"blockdevices":[
+ {"name":"nvme0n1","model":"Samsung SSD 980","size":1000204886016,"type":"disk","rm":false,"ro":false,"hotplug":false,"tran":"nvme","mountpoint":null,
+  "children":[{"name":"nvme0n1p1","model":null,"size":536870912,"type":"part","rm":false,"ro":false,"hotplug":false,"tran":null,"mountpoint":"/boot/efi"},
+              {"name":"nvme0n1p2","model":null,"size":999666009088,"type":"part","rm":false,"ro":false,"hotplug":false,"tran":null,"mountpoint":"/"}]},
+ {"name":"sdb","model":"Generic Flash Disk","size":32000000000,"type":"disk","rm":true,"ro":false,"hotplug":true,"tran":"usb","mountpoint":null}
+]}`
+
+func TestParseLSBLK(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      string
+		want    []string
+		wantErr bool
+	}{
+		{"usb stick plus internal nvme", lsblkUSBAndNVMe, []string{"/dev/sdb"}, false},
+		{"internal nvme only", `{"blockdevices":[{"name":"nvme0n1","model":"X","size":1000204886016,"type":"disk","rm":false,"ro":false,"hotplug":false,"tran":"nvme","mountpoint":null,"children":[{"name":"nvme0n1p1","size":1,"type":"part","mountpoint":"/"}]}]}`, nil, false},
+		{"usb stick holding mounted root", `{"blockdevices":[{"name":"sdb","model":"U","size":32000000000,"type":"disk","rm":true,"ro":false,"hotplug":true,"tran":"usb","mountpoint":null,"children":[{"name":"sdb1","size":1,"type":"part","mountpoint":"/"}]}]}`, nil, false},
+		{"empty", `{"blockdevices":[]}`, nil, false},
+		{"malformed json", `{"blockdevices":[`, nil, true},
+		{"wrong field type", `{"blockdevices":[{"name":"sdb","size":"big"}]}`, nil, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseLSBLK([]byte(tc.in))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			var paths []string
+			for _, d := range got {
+				paths = append(paths, d.Path)
+			}
+			if len(paths) != len(tc.want) {
+				t.Fatalf("paths = %v, want %v", paths, tc.want)
+			}
+			for i := range paths {
+				if paths[i] != tc.want[i] {
+					t.Fatalf("paths = %v, want %v", paths, tc.want)
+				}
+			}
+		})
+	}
+}
