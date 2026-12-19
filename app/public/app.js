@@ -664,47 +664,6 @@ function watchEngineMemory() {
   return () => { done = true; clearInterval(timer); };
 }
 
-// "tuna-os/x:y" → ghcr via shim; "quay.io/a/b:c" → that registry direct.
-function parseImage(raw) {
-  let s = raw.trim();
-  if (!s.includes("/")) {
-    s = "tuna-os/" + s;
-  }
-  const firstSeg = s.split("/")[0];
-  if (firstSeg.includes(".") || firstSeg.includes(":")) {
-    const host = firstSeg;
-    const rest = s.slice(host.length + 1);
-    if (host === "ghcr.io") return { registry: SHIM, image: rest };
-    return { registry: "https://" + host, image: rest };
-  }
-  return { registry: SHIM, image: s };
-}
-
-// The default relay fronts ghcr.io and nothing else (worker/cors-shim.js
-// UPSTREAM, matching the SHIM initializer above). A user-overridden relay
-// fronts an unknown registry, so refs fetched through it stay hostless:
-// the request must never assert a host it cannot prove. The engine accepts
-// both forms for fetch/compare (tacklebox NormalizeImageRef) but ships
-// request.image verbatim into media-input.json/recipe.json, from which the
-// installer derives the bootc origin — a hostless request produced a
-// hostless origin that failed the strict FQ comparison (tuna-os/tunaOS#3797).
-const DEFAULT_RELAY = "https://relay.tunaos.org";
-function canonicalInstallRef(rawInput, registry, image) {
-  const raw = String(rawInput || "").trim();
-  const firstSeg = raw.split("/")[0] || "";
-  if (raw.includes("/") && (firstSeg.includes(".") || firstSeg.includes(":"))) return raw;
-  if (registry === DEFAULT_RELAY) return "ghcr.io/" + image;
-  return image;
-}
-
-// Engine contract: "ghcr.io/tuna-os/x:y" and "tuna-os/x:y" are the same
-// image (tacklebox NormalizeImageRef). Request/grant comparisons use this
-// so the canonical request form still matches short grant pins.
-function sameImageRef(a, b) {
-  const strip = (s) => String(s || "").trim().replace(/^ghcr\.io\//, "");
-  return strip(a) === strip(b);
-}
-
 // ── Image picker & unified BuildRequest v1 operation state ───────────────
 const GUIDED = BUILDER_CONFIG.schema_version === 2;
 let guidedPicker = null, guidedModel = null, guidedError = null, manualImageMode = false, guidedSelectionIdentity = null;
@@ -820,7 +779,7 @@ function buildRequestFromForm(existingOp = null) {
   const rawInput = ($("image")?.value || "").trim();
   const vSel = ($("variant")?.value || "").replace(/^ddi:/, "");
   const defaultRef = rawInput;
-  const { registry, image } = parseImage(defaultRef);
+  const { registry, image } = parseImage(defaultRef, SHIM);
   const installImage = canonicalInstallRef(defaultRef, registry, image);
   const label = (($("label")?.value || BUILDER_CONFIG.output.volume_label).toUpperCase().replace(/[^A-Z0-9_]/g, "_")) || BUILDER_CONFIG.output.volume_label;
   const flatpaks = fpCollect();
@@ -941,7 +900,7 @@ function operationMatchesForm(op) {
   if (!op || !op.request) return false;
   const rawInput = ($("image")?.value || "").trim();
   if (!rawInput) return false;
-  const { registry, image } = parseImage(rawInput);
+  const { registry, image } = parseImage(rawInput, SHIM);
   if (!sameImageRef(op.request.image, image) || op.request.registry !== registry) return false;
   const parsedTuna = parseCuratedTunaRef(rawInput);
   const wantPlat = parsedTuna
@@ -1208,7 +1167,7 @@ async function inspect() {
 
     await window.loadWasm();
     stopWatch = watchEngineMemory();
-    const { registry, image } = parseImage(raw);
+    const { registry, image } = parseImage(raw, SHIM);
     log(`inspecting ${image} via ${registry}`);
     if (!hasTestStub) {
       globalThis.tboxLayerCache?.setPrefetchEnabled?.(true);
@@ -2060,14 +2019,6 @@ $("image").addEventListener("input", () => {
   invalidateOperation("image-changed");
   updateShare();
 });
-
-function urlImageUsesDefaultRegistry(raw) {
-  const s = raw.trim();
-  if (!s.includes("/")) return true;
-  const firstSeg = s.split("/")[0];
-  if (!firstSeg.includes(".") && !firstSeg.includes(":")) return true;
-  return firstSeg === "ghcr.io";
-}
 
 const SUPPLY_CHAIN_PARAMS = ["shim", "initrd"];
 const URL_PACKAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
