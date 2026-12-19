@@ -264,6 +264,9 @@ def test_every_job_that_builds_isos_or_browsers_has_an_always_cleanup_step():
     workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
     for name in ('e2e', 'full-matrix'):
         steps = workflow['jobs'][name]['steps']
+        # #447: a trailing failure() step may only report the failure summary.
+        if steps[-1]['name'] == 'report failure summary':
+            steps = steps[:-1]
         last = steps[-1]
         assert last['if'] == 'always()', name
         assert 'just ci-cleanup' in last['run'], name

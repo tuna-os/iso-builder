@@ -790,6 +790,23 @@ jobs:
             e2e/test-results/
           if-no-files-found: ignore
 
+      # Collect before cleanup removes e2e/test-results; the file lives directly
+      # under RUNNER_TEMP, which ci-cleanup does not own.
+      - name: summarize failure (before cleanup)
+        if: failure()
+        timeout-minutes: 2
+        env:
+          SLUG: ${{ matrix.edition.slug }}
+          OUTCOME_BROWSER_BUILD: ${{ steps.browser-build.outcome }}
+          OUTCOME_ISO_ARTIFACT: ${{ steps.iso-artifact.outcome }}
+          OUTCOME_ISO_ARTIFACT_UPLOAD: ${{ steps.iso-artifact-upload.outcome }}
+        run: |
+          python3 -I scripts/ci-failure-summary.py --slug "$SLUG" \
+            --step browser-build="$OUTCOME_BROWSER_BUILD" \
+            --step iso-artifact="$OUTCOME_ISO_ARTIFACT" \
+            --step iso-artifact-upload="$OUTCOME_ISO_ARTIFACT_UPLOAD" \
+            --out "$RUNNER_TEMP/failure-summary-$SLUG.txt"
+
       - name: cleanup (this cell's ISOs, harness output and browser profile)
         if: always()
         timeout-minutes: 3
@@ -800,6 +817,19 @@ jobs:
             just ci-cleanup
           else
             echo "just was never installed in this job; nothing was created"
+          fi
+
+      # Last step: the final log lines before post-job cleanup name the failure.
+      - name: report failure summary
+        if: failure()
+        timeout-minutes: 2
+        env:
+          SLUG: ${{ matrix.edition.slug }}
+        run: |
+          f="$RUNNER_TEMP/failure-summary-$SLUG.txt"
+          if [ -f "$f" ]; then
+            cat "$f"
+            echo "::error title=$SLUG failed::$(sed -e 's/%/%25/g' "$f" | sed -z 's/\n/%0A/g')"
           fi
 
   # One cell per base variant — the editions the picker actually offers.
@@ -1302,6 +1332,19 @@ jobs:
           path: e2e/test-results/qual-evidence-${{ matrix.edition.slug }}*.json
           if-no-files-found: error
 
+      # Collect before cleanup removes e2e/test-results; the file lives directly
+      # under RUNNER_TEMP, which ci-cleanup does not own.
+      - name: summarize failure (before cleanup)
+        if: failure()
+        timeout-minutes: 2
+        env:
+          SLUG: ${{ matrix.edition.slug }}
+          OUTCOME_BROWSER_BUILD: ${{ steps.browser-build.outcome }}
+        run: |
+          python3 -I scripts/ci-failure-summary.py --slug "$SLUG" \
+            --step browser-build="$OUTCOME_BROWSER_BUILD" \
+            --out "$RUNNER_TEMP/failure-summary-$SLUG.txt"
+
       # Last step, after every upload that reads test-results/ and luks-verify-*/:
       # remove what this cell created and nothing else (its multi-GB ISOs under
       # RUNNER_TEMP, the root-owned harness output with its qcow2 disks, the
@@ -1318,6 +1361,19 @@ jobs:
             just ci-cleanup
           else
             echo "just was never installed in this job; nothing was created"
+          fi
+
+      # Last step: the final log lines before post-job cleanup name the failure.
+      - name: report failure summary
+        if: failure()
+        timeout-minutes: 2
+        env:
+          SLUG: ${{ matrix.edition.slug }}
+        run: |
+          f="$RUNNER_TEMP/failure-summary-$SLUG.txt"
+          if [ -f "$f" ]; then
+            cat "$f"
+            echo "::error title=$SLUG failed::$(sed -e 's/%/%25/g' "$f" | sed -z 's/\n/%0A/g')"
           fi
 
   worker-test:
