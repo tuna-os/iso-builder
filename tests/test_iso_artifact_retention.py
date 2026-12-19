@@ -56,7 +56,7 @@ def run(*args):
 
 
 def split(tmp_path, iso, qualification='not-assessed', chunk=2048, out='out', over=None,
-          diagnostic_unqualified=None):
+          diagnostic_unqualified=None, extra=()):
     path, data = iso
     meas = measurements(tmp_path, data, qualification, **(over or {}))
     if diagnostic_unqualified is None:
@@ -64,7 +64,7 @@ def split(tmp_path, iso, qualification='not-assessed', chunk=2048, out='out', ov
     return run('split', '--iso', str(path), '--measurements', str(meas), '--out', str(tmp_path / out),
                '--diagnostic-unqualified', str(diagnostic_unqualified).lower(),
                '--slug', 'skipjack-gnome', '--chunk-bytes', str(chunk), '--run-id', '7', '--run-attempt', '1',
-               '--repository', 'tuna-os/iso-builder', '--sha', 'a' * 40)
+               '--repository', 'tuna-os/iso-builder', '--sha', 'a' * 40, *extra)
 
 
 def test_split_records_whole_and_per_chunk_hashes(tmp_path, iso):
@@ -83,6 +83,34 @@ def test_split_records_whole_and_per_chunk_hashes(tmp_path, iso):
         assert part == data[c['offset']:c['offset'] + c['sizeBytes']]
     assert manifest['producer'] == {'repository': 'tuna-os/iso-builder', 'runId': '7', 'runAttempt': '1', 'sha': 'a' * 40}
     assert manifest['measurements']['loadedWasm']['sha256'] == digest(b'wasm')
+
+
+def test_consume_source_matches_a_normal_split_and_removes_the_source(tmp_path, iso):
+    path, data = iso
+    plain = tmp_path / 'plain'
+    plain.mkdir()
+    assert split(plain, iso, chunk=1024).returncode == 0
+    r = split(tmp_path, iso, chunk=1024, extra=('--consume-source',))
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / 'out/manifest.json').read_text() == (plain / 'out/manifest.json').read_text()
+    for c in json.loads((plain / 'out/manifest.json').read_text())['chunks']:
+        assert (tmp_path / 'out' / c['name']).read_bytes() == (plain / 'out' / c['name']).read_bytes()
+    assert not path.exists()
+    restored = tmp_path / 'restored.iso'
+    r = run('verify', '--dir', str(tmp_path / 'out'), '--expected-sha256', digest(data),
+            '--output', str(restored), '--consume')
+    assert r.returncode == 0, r.stderr
+    assert restored.read_bytes() == data
+
+
+def test_consume_source_hash_mismatch_writes_and_truncates_nothing(tmp_path, iso):
+    path, data = iso
+    meas = measurements(tmp_path, b'other bytes')
+    r = run('split', '--iso', str(path), '--measurements', str(meas), '--out', str(tmp_path / 'out'),
+            '--slug', 'skipjack-gnome', '--chunk-bytes', '1024', '--consume-source')
+    assert r.returncode != 0
+    assert path.read_bytes() == data
+    assert not (tmp_path / 'out').exists() or not any((tmp_path / 'out').iterdir())
 
 
 def test_round_trip_restores_identical_bytes(tmp_path, iso):
