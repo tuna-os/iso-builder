@@ -1060,6 +1060,7 @@ jobs:
       # manifest this job's split already wrote: after the download the same
       # free-space figure would wrongly demand a second full ISO.
       - name: check free disk for the strict guest
+        id: hosted-disk-check
         if: ${{ always() && !cancelled() && github.event.inputs.runner != 'karnataka-gpu' && github.event.inputs.strict_roundtrip_test == 'true' }}
         timeout-minutes: 5
         run: ISO_SIZE_JSON="$RUNNER_TEMP/iso-artifact-manifest.json" && export ISO_SIZE_JSON && just hosted-disk-check
@@ -1067,7 +1068,7 @@ jobs:
       # A karnataka-gpu strict cell fetches what full-gpu-build uploaded under
       # the same run-scoped name.
       - name: download ISO artifact again
-        if: ${{ always() && !cancelled() && (steps.iso-artifact-upload.outcome == 'success' || needs.full-gpu-build.result == 'success') }}
+        if: ${{ always() && !cancelled() && (steps.iso-artifact-upload.outcome == 'success' || needs.full-gpu-build.result == 'success') && steps.hosted-disk-check.outcome != 'failure' }}
         # karnataka pulled 2.4 GB of registry layers in 449 s (~5.3 MB/s,
         # run 42919271864): a ~10 GB ISO needs ~32 min there.
         timeout-minutes: ${{ github.event.inputs.runner == 'karnataka-gpu' && 90 || 30 }}
@@ -1088,7 +1089,7 @@ jobs:
 
       - name: verify ISO artifact round trip
         id: iso-roundtrip
-        if: ${{ always() && !cancelled() && (steps.iso-artifact-upload.outcome == 'success' || needs.full-gpu-build.result == 'success') }}
+        if: ${{ always() && !cancelled() && (steps.iso-artifact-upload.outcome == 'success' || needs.full-gpu-build.result == 'success') && steps.hosted-disk-check.outcome != 'failure' }}
         timeout-minutes: 30
         env:
           SLUG: ${{ matrix.edition.slug }}
@@ -1102,7 +1103,7 @@ jobs:
         run: just iso-artifact-verify
       - name: prepare strict inputs from round-tripped media receipts
         id: same-byte-inputs
-        if: ${{ always() && !cancelled() && github.event.inputs.strict_roundtrip_test == 'true' && steps.iso-roundtrip.outcome == 'success' }}
+        if: ${{ always() && !cancelled() && github.event.inputs.strict_roundtrip_test == 'true' && steps.iso-roundtrip.outcome == 'success' && steps.hosted-disk-check.outcome != 'failure' }}
         timeout-minutes: 25
         env:
           SLUG: ${{ matrix.edition.slug }}
@@ -1120,7 +1121,7 @@ jobs:
 
       - name: verify exact retained ISO under current strict harness
         id: strict-guest
-        if: ${{ always() && !cancelled() && github.event.inputs.strict_roundtrip_test == 'true' && steps.iso-roundtrip.outcome == 'success' && steps.same-byte-inputs.outcome == 'success' }}
+        if: ${{ always() && !cancelled() && github.event.inputs.strict_roundtrip_test == 'true' && steps.iso-roundtrip.outcome == 'success' && steps.hosted-disk-check.outcome != 'failure' && steps.same-byte-inputs.outcome == 'success' }}
         timeout-minutes: ${{ github.event.inputs.strict_install_mode == 'both' && 120 || 60 }}
         env:
           SLUG: ${{ matrix.edition.slug }}
