@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const appSource = fs.readFileSync(path.join(__dirname, '../app/public/app.js'), 'utf8');
+const operationStateSource = fs.readFileSync(path.join(__dirname, '../app/public/operation-state.js'), 'utf8');
 const isoOutputSource = fs.readFileSync(path.join(__dirname, '../app/public/iso-output.js'), 'utf8');
 const quickSource = fs.readFileSync(path.join(__dirname, '../app/public/quick-start.js'), 'utf8');
 const writeMedium = require('../app/public/write-medium.js');
@@ -151,7 +152,7 @@ function createAppHarness({ qualStatus = 'qualified', freeGB = 20, withPin = tru
   vm.createContext(context);
   vm.runInContext(legacySource, context);
   vm.runInContext([
-    appSlice('rebuildCurrentOperation', 'function syncOperationOptions'),
+    operationStateSource.slice(operationStateSource.indexOf('function rebuildCurrentOperation'), operationStateSource.indexOf('function syncOperationOptions')),
     appSlice('inspectionStillCurrent', 'function showDeliveryStatus'),
     isoOutputSource.slice(isoOutputSource.indexOf('const MIN_FREE_GB'), isoOutputSource.indexOf('async function finishIsoSink')),
     appSlice('currentInstaller', 'async function checkMediumStorage'),
