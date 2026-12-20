@@ -68,7 +68,7 @@ function app() {
     appFunction("syncOperationOptions", "function operationMatchesForm"),
     isoOutputFunction("finishIsoSink", "if (typeof module"),
     appFunction("showDeliveryStatus", "// presetSink"),
-    appFunction("build", "function updateShare"),
+    appFunction("build", "$(\"introspect\").onclick"),
   ].join("\n"), context);
   return { c: context, op, sink, trace, element };
 }
