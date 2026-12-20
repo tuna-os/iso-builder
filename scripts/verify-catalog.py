@@ -36,8 +36,7 @@ import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_APP_JS = REPO_ROOT / "app" / "public" / "app.js"
-APP_JS = DEFAULT_APP_JS
+BUILDER_CONFIG = REPO_ROOT / "app" / "public" / "builder-config.json"
 CATALOG_GO = REPO_ROOT / "native" / "catalog.go"
 CATALOG_SNAPSHOT = REPO_ROOT / "app" / "public" / "catalog-snapshot.json"
 GHCR = "https://ghcr.io"
@@ -52,11 +51,6 @@ MANIFEST_ACCEPT = ", ".join(
 TIMEOUT = 20
 RETRIES = 3
 
-VARIANTS_BLOCK = re.compile(r"const VARIANTS = \[(.*?)\n\];", re.S)
-VARIANT_ENTRY = re.compile(
-    r'id:\s*"([^"]+)",\s*name:\s*"[^"]*",\s*des:\s*\[([^\]]*)\]'
-)
-QUOTED = re.compile(r'"([^"]+)"')
 GO_IMAGE_FIELD = re.compile(r'Image:\s*"ghcr\.io/([^"]+)"')
 
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -256,48 +250,27 @@ def snapshot_refs(snapshot_path: Path | None = None) -> list[tuple[str, str]]:
 
 
 def picker_refs() -> list[tuple[str, str]]:
-    """(ref, source) for every ghcr.io/tuna-os/<variant>:<desktop> in app.js."""
-    src = APP_JS.read_text()
-    if APP_JS == DEFAULT_APP_JS and "TboxBuilderConfig.variants" in src:
-        # Presentation order is a generated deployment config, while the snapshot
-        # is still the authority for offered target cells and qualification.
-        config_path = APP_JS.with_name("builder-config.json")
-        config = json.loads(config_path.read_text())
-        if config["schema_version"] == 2:
-            bases = next((f["values"] for f in config["selection"]["facets"] if f["id"] == "base"), [])
-            variants = {v["id"] for v in bases}
-        else:
-            variants = {v["id"] for v in config["variants"]}
-        desktops = {d["id"] for d in config["desktops"]}
-        refs = snapshot_refs(CATALOG_SNAPSHOT)
-        return [(ref, "builder-config.json + catalog-snapshot.json") for ref, _ in refs
-                if ref.rsplit("/", 1)[-1].split(":", 1)[0] in variants
-                and ref.rsplit(":", 1)[-1] in desktops]
-    block = VARIANTS_BLOCK.search(src)
-    if not block:
-        sys.exit(
-            "no `const VARIANTS = [...]` in app.js — the parser is broken, not "
-            "the data; fix this regex before trusting a pass"
-        )
-    out = []
-    for variant_id, desktops in VARIANT_ENTRY.findall(block.group(1)):
-        for desktop in QUOTED.findall(desktops):
-            out.append((f"tuna-os/{variant_id}:{desktop}", "app.js VARIANTS"))
-    if APP_JS == DEFAULT_APP_JS and CATALOG_SNAPSHOT.exists():
-        snap_set = {ref for ref, _ in snapshot_refs(CATALOG_SNAPSHOT)}
-        js_set = {ref for ref, _ in out}
-        if snap_set != js_set:
-            sys.exit(
-                f"app.js VARIANTS and catalog-snapshot.json disagree: "
-                f"only in app.js={sorted(js_set - snap_set)}, "
-                f"only in snapshot={sorted(snap_set - js_set)}"
-            )
-    return out
+    """(ref, source) for every offered ghcr.io/tuna-os/<variant>:<desktop>."""
+    # Presentation order is a generated deployment config, while the snapshot
+    # is the authority for offered target cells and qualification.
+    config = json.loads(BUILDER_CONFIG.read_text())
+    if config["schema_version"] == 2:
+        bases = next((f["values"] for f in config["selection"]["facets"] if f["id"] == "base"), [])
+        variants = {v["id"] for v in bases}
+    else:
+        variants = {v["id"] for v in config["variants"]}
+    desktops = {d["id"] for d in config["desktops"]}
+    refs = snapshot_refs(CATALOG_SNAPSHOT)
+    return [(ref, "builder-config.json + catalog-snapshot.json") for ref, _ in refs
+            if ref.rsplit("/", 1)[-1].split(":", 1)[0] in variants
+            and ref.rsplit(":", 1)[-1] in desktops]
+
+
 def external_refs() -> list[tuple[str, str]]:
     """(ref, source) for every literal ghcr.io ref in native/catalog.go.
 
     These are the curated non-TunaOS entries. They are not generated from the
-    variant matrix, so the app.js check above never touches them, and they name
+    variant matrix, so the picker check above never touches them, and they name
     tags on orgs this project does not control.
     """
     return [
