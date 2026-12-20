@@ -3,8 +3,8 @@
 The script has run for real in CI since #146 (job `catalog-check`), which
 exercises it end-to-end against the live registry — but nothing has ever
 asserted its own parsing or retry logic in isolation. These tests cover the
-two regex extractors and the network/retry paths without touching a real
-network or the repo's actual app.js/catalog.go.
+catalog extractors and the network/retry paths without touching a real
+network or the repo's actual catalog files.
 """
 
 import importlib.util
@@ -33,55 +33,51 @@ def vc():
 # --- picker_refs -----------------------------------------------------------
 
 
-def test_picker_refs_extracts_variant_desktop_pairs(vc, tmp_path):
-    app_js = tmp_path / "app.js"
-    app_js.write_text(
-        'const VARIANTS = [\n'
-        '  { id: "yellowfin", name: "AlmaLinux Kitten 10", des: ["gnome", "kde"] },\n'
-        '  { id: "bonito",    name: "Fedora 44",            des: ["niri"] },\n'
-        '];\n'
-        'function currentVariant() {}\n'
+def _config(tmp_path, doc):
+    path = tmp_path / "builder-config.json"
+    path.write_text(__import__("json").dumps(doc))
+    return path
+
+
+def _fake_snapshot(vc, monkeypatch, refs):
+    monkeypatch.setattr(
+        vc, "snapshot_refs", lambda path=None: [(r, "catalog-snapshot.json") for r in refs]
     )
-    vc.APP_JS = app_js
 
-    refs = vc.picker_refs()
 
-    assert refs == [
-        ("tuna-os/yellowfin:gnome", "app.js VARIANTS"),
-        ("tuna-os/yellowfin:kde", "app.js VARIANTS"),
-        ("tuna-os/bonito:niri", "app.js VARIANTS"),
+def test_picker_refs_filters_snapshot_by_builder_config_v2(vc, tmp_path, monkeypatch):
+    vc.BUILDER_CONFIG = _config(tmp_path, {
+        "schema_version": 2,
+        "selection": {"facets": [{"id": "base", "values": [{"id": "yellowfin"}, {"id": "bonito"}]}]},
+        "desktops": [{"id": "gnome"}, {"id": "niri"}],
+    })
+    _fake_snapshot(vc, monkeypatch, [
+        "tuna-os/yellowfin:gnome", "tuna-os/bonito:niri",
+        "tuna-os/bonito:kde", "tuna-os/other:gnome",
+    ])
+
+    assert vc.picker_refs() == [
+        ("tuna-os/yellowfin:gnome", "builder-config.json + catalog-snapshot.json"),
+        ("tuna-os/bonito:niri", "builder-config.json + catalog-snapshot.json"),
     ]
 
 
-def test_picker_refs_does_not_strip_js_comments(vc, tmp_path):
-    """VARIANT_ENTRY has no comment-awareness: a `//`-commented-out entry is
-    parsed the same as a live one. app.js's own comment about the flounder/niri
-    404 (removing the entry, not commenting it) exists because of exactly this
-    — pin the behavior so a future "helpful" regex tweak doesn't get missed."""
-    app_js = tmp_path / "app.js"
-    app_js.write_text(
-        'const VARIANTS = [\n'
-        '  { id: "marlin", name: "Arch Linux", des: ["gnome"] },\n'
-        '  // { id: "fake", name: "not real", des: ["gnome"] },\n'
-        '];\n'
-    )
-    vc.APP_JS = app_js
+def test_picker_refs_supports_builder_config_v1(vc, tmp_path, monkeypatch):
+    vc.BUILDER_CONFIG = _config(tmp_path, {
+        "schema_version": 1,
+        "variants": [{"id": "marlin"}],
+        "desktops": [{"id": "gnome"}],
+    })
+    _fake_snapshot(vc, monkeypatch, ["tuna-os/marlin:gnome", "tuna-os/marlin:kde"])
 
-    refs = vc.picker_refs()
-
-    assert refs == [
-        ("tuna-os/marlin:gnome", "app.js VARIANTS"),
-        ("tuna-os/fake:gnome", "app.js VARIANTS"),
+    assert vc.picker_refs() == [
+        ("tuna-os/marlin:gnome", "builder-config.json + catalog-snapshot.json"),
     ]
 
 
-def test_picker_refs_exits_when_variants_block_missing(vc, tmp_path):
-    app_js = tmp_path / "app.js"
-    app_js.write_text("// no VARIANTS array here\n")
-    vc.APP_JS = app_js
-
-    with pytest.raises(SystemExit):
-        vc.picker_refs()
+def test_picker_refs_does_not_read_app_js(vc):
+    assert not hasattr(vc, "APP_JS")
+    assert not hasattr(vc, "VARIANTS_BLOCK")
 
 
 def test_validate_snapshot_and_snapshot_refs_parse_catalog_snapshot(vc):
@@ -283,7 +279,7 @@ def test_main_returns_2_when_no_refs_parsed(vc, monkeypatch, capsys):
 
 
 def test_main_returns_1_when_a_ref_is_missing(vc, monkeypatch, capsys):
-    monkeypatch.setattr(vc, "picker_refs", lambda: [("tuna-os/flounder:niri", "app.js VARIANTS")])
+    monkeypatch.setattr(vc, "picker_refs", lambda: [("tuna-os/flounder:niri", "builder-config.json + catalog-snapshot.json")])
     monkeypatch.setattr(vc, "external_refs", lambda: [])
     monkeypatch.setattr(vc, "manifest_status", lambda ref: (404, ""))
 
@@ -294,7 +290,7 @@ def test_main_returns_1_when_a_ref_is_missing(vc, monkeypatch, capsys):
 
 def test_main_returns_0_and_notes_inconclusive_refs_separately(vc, monkeypatch, capsys):
     refs = [
-        ("tuna-os/marlin:gnome", "app.js VARIANTS"),
+        ("tuna-os/marlin:gnome", "builder-config.json + catalog-snapshot.json"),
         ("ublue-os/aurora:latest", "catalog.go Image:"),
     ]
     monkeypatch.setattr(vc, "picker_refs", lambda: refs[:1])
