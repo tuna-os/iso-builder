@@ -236,7 +236,25 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: native/go.mod
-          cache-dependency-path: native/go.sum
+          cache: false
+
+      # Go caches: PRs only restore; main saves one copy (#764).
+      - name: locate Go caches
+        id: go-env
+        shell: bash
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "buildcache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: restore Go caches
+        id: go-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-native-linux-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
+          restore-keys: go-native-linux-${{ runner.os }}-
 
       - name: install GUI toolkit deps
         run: |
@@ -296,6 +314,15 @@ jobs:
           path: ${{ runner.temp }}/walkthrough
           if-no-files-found: ignore
 
+      - name: save Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-native-linux-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
+
   native-windows:
     # Dispatch is the full-matrix entry point, and a matrix sweep has no
     # opinion about Windows. Nine cells used to drag nine copies of this
@@ -323,7 +350,25 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: native/go.mod
-          cache-dependency-path: native/go.sum
+          cache: false
+
+      # Go caches: PRs only restore; main saves one copy (#764).
+      - name: locate Go caches
+        id: go-env
+        shell: bash
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "buildcache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: restore Go caches
+        id: go-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-native-windows-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
+          restore-keys: go-native-windows-${{ runner.os }}-
 
       # windows-latest images generally ship a usable mingw already, but
       # pinning it explicitly here means this job doesn't quietly start
@@ -364,6 +409,15 @@ jobs:
         working-directory: native
         run: go build -o tacklebox-app.exe .
 
+      - name: save Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-native-windows-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
+
   native-macos:
     # See native-windows.
     needs: changes
@@ -378,7 +432,25 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: native/go.mod
-          cache-dependency-path: native/go.sum
+          cache: false
+
+      # Go caches: PRs only restore; main saves one copy (#764).
+      - name: locate Go caches
+        id: go-env
+        shell: bash
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "buildcache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: restore Go caches
+        id: go-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-native-macos-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
+          restore-keys: go-native-macos-${{ runner.os }}-
 
       - name: go vet
         working-directory: native
@@ -407,6 +479,15 @@ jobs:
         working-directory: native
         run: go build -o tacklebox-app .
 
+      - name: save Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-native-macos-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
+
   # Build the engine from the pinned tacklebox. app/public/tbox.wasm is not in
   # git (#75, #152): the hand-refreshed blob it replaced ("chore(wasm): rebuild
   # tbox.wasm ...") shipped stale at least once — see 039ce59, "actually ship
@@ -430,7 +511,25 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: native/go.mod
-          cache-dependency-path: native/go.sum
+          cache: false
+
+      # Go caches: PRs only restore; main saves one copy (#764).
+      - name: locate Go caches
+        id: go-env
+        shell: bash
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "buildcache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: restore Go caches
+        id: go-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-wasm-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
+          restore-keys: go-wasm-${{ runner.os }}-
 
       - name: install just without apt
         uses: extractions/setup-just@v4.0.0 # zizmor: ignore[unpinned-tools] takes the latest just as before; pinning a version is a behaviour change
@@ -467,6 +566,15 @@ jobs:
             app/public/tbox.wasm
             app/public/wasm_exec.js
 
+      - name: save Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.modcache }}
+            ${{ steps.go-env.outputs.buildcache }}
+          key: go-wasm-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
+
   e2e:
     # See native-windows. full-matrix needs [full-plan, wasm] only, so
     # skipping this does not gate a sweep; deploy needs it but only fires
@@ -494,7 +602,7 @@ jobs:
           cache-dependency-path: e2e/package-lock.json
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v6.1.0
+        uses: actions/cache/restore@v6.1.0
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
@@ -529,6 +637,14 @@ jobs:
             e2e/playwright-report/
             e2e/test-results/
           if-no-files-found: warn
+
+      # Only main saves the browsers; PRs and dispatch runs restore (#764).
+      - name: save Playwright browsers
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('e2e/package-lock.json') }}
 
       # Last, after the uploads above have read test-results/: remove this run's
       # browser profile and Playwright output (`just ci-cleanup`, scoped to this
@@ -673,7 +789,7 @@ jobs:
           cache-dependency-path: e2e/package-lock.json
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v6.1.0
+        uses: actions/cache/restore@v6.1.0
         timeout-minutes: 5
         id: playwright-cache
         with:
@@ -986,7 +1102,7 @@ jobs:
 
       - name: Cache Playwright browsers
         if: needs.full-gpu-build.result != 'success'
-        uses: actions/cache@v6.1.0
+        uses: actions/cache/restore@v6.1.0
         timeout-minutes: 5
         id: playwright-cache
         with:
