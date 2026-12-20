@@ -298,6 +298,7 @@
       <p id="quick-arm" role="note" hidden>This download is for PCs with Intel or AMD processors. Macs with Apple chips (M1, M2 and newer) can’t start TunaOS yet: <a href="https://tunaos.org/docs/apple-silicon">Apple Silicon Macs</a>.</p>
       <button id="quick-download" type="button">Download ISO</button>
       <a id="quick-prebuilt" class="button" hidden>Download ISO</a>
+      <p class="quick-fine" id="quick-legacy" hidden>Fallback: <button type="button" id="quick-legacy-build" class="linklike">build the old live ISO in this tab instead</button>. <span id="quick-legacy-note"></span></p>
       <div id="quick-phone" hidden>
         <p id="quick-phone-text">You’ll need a Windows, Mac or Linux PC and a USB stick of 16 GB or larger. Open this page on that computer to download TunaOS.</p>
         <button type="button" id="quick-phone-share" class="button">Copy link</button>
@@ -562,8 +563,18 @@
 <script src="experiences.js"></script>
 <script src="flatpak-defaults.js"></script>
 <script src="write-medium.js"></script>
+<script src="legacy-fallback.js"></script>
 <script src="setup-safety.js"></script>
 <script src="setup-draft.js"></script>
+<script src="image-ref.js"></script>
+<script src="relay.js"></script>
+<script src="iso-output.js"></script>
+<script src="wasm-engine.js"></script>
+<script src="package-search.js"></script>
+<script src="ddi.js"></script>
+<script src="share-url.js"></script>
+<script src="operation-state.js"></script>
+<script src="catalog.js"></script>
 <script src="app.js"></script>
 <script src="quick-start.js"></script>
 </body>

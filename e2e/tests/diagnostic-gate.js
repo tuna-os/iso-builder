@@ -98,6 +98,19 @@ function gateRefusalMessage({ image, platform, reason, diagnosticRequested }) {
   );
 }
 
+function staleOverlaySummary({ targetKey, overlayBase, selectedBase }) {
+  return [
+    "### Browser build refused: stale live overlay",
+    "",
+    `- target: \`${targetKey}\``,
+    `- published overlay is bound to base: \`${overlayBase}\``,
+    `- registry serves base: \`${selectedBase}\``,
+    "- the overlay is stale; republish it (tunaOS live-overlay.yml)",
+    "- no ISO was built; nothing here is a qualification",
+    "",
+  ].join("\n");
+}
+
 function gateRefusalSummary({ image, platform, reason, diagnosticRequested }) {
   return [
     "### Browser build refused by the qualification gate",
@@ -133,16 +146,30 @@ async function resolvePlatformDescriptor({ repository, tag, platform, fetchImpl 
   const headers = { Authorization: `Bearer ${(await tokenRes.json()).token}`, Accept: ACCEPT };
   const get = async (ref) => {
     const r = await fetchImpl(`https://ghcr.io/v2/${repo}/manifests/${ref}`, { headers });
-    if (!r.ok) throw new Error(`manifest ${ref} request failed: ${r.status}`);
+    if (!r.ok) {
+      const err = new Error(`manifest ${ref} request failed: ${r.status}`);
+      err.status = r.status;
+      throw err;
+    }
     return { digest: r.headers.get("docker-content-digest"), body: await r.json() };
   };
-  const index = await get(tag);
+  let index;
+  try {
+    index = await get(tag);
+  } catch (err) {
+    if (err.status === 404) err.tagNotFound = true;
+    throw err;
+  }
   if (!Array.isArray(index.body.manifests)) throw new Error(`${repository}:${tag} is not an image index`);
   const [os, architecture, variant = "", ...extra] = platform.split("/");
   if (os !== "linux" || !architecture || extra.length) throw new Error(`cannot resolve exact platform ${platform}`);
   const hits = index.body.manifests.filter((d) => d.platform?.os === os &&
     d.platform.architecture === architecture && (d.platform.variant || "") === variant);
-  if (hits.length !== 1) throw new Error(`expected exactly one ${platform} manifest in ${repository}:${tag}, found ${hits.length}`);
+  if (hits.length !== 1) {
+    const err = new Error(`expected exactly one ${platform} manifest in ${repository}:${tag}, found ${hits.length}`);
+    if (hits.length === 0) err.platformMissing = true;
+    throw err;
+  }
   const manifest = await get(hits[0].digest);
   const configDigest = manifest.body.config?.digest;
   for (const d of [index.digest, hits[0].digest, configDigest]) {
@@ -166,7 +193,15 @@ const OVERLAY_BASE_ANNOTATION = "org.tunaos.live-overlay.base-digest";
 
 async function resolveLiveOverlayPins({ variant, flavor, platform, fetchImpl = fetch }) {
   const tag = `${variant}-${flavor}`;
-  const d = await resolvePlatformDescriptor({ repository: OVERLAY_REPOSITORY, tag, platform, fetchImpl });
+  let d;
+  try {
+    d = await resolvePlatformDescriptor({ repository: OVERLAY_REPOSITORY, tag, platform, fetchImpl });
+  } catch (err) {
+    // No published overlay for this target (no tag, or not for this platform):
+    // nothing to bind. Every other failure still throws.
+    if (err.tagNotFound || err.platformMissing) return null;
+    throw err;
+  }
   const base = d.annotations[OVERLAY_BASE_ANNOTATION];
   if (!/^sha256:[0-9a-f]{64}$/.test(base || "")) {
     throw new Error(`${OVERLAY_REPOSITORY}:${tag} (${platform}) carries no ${OVERLAY_BASE_ANNOTATION} digest, got ${JSON.stringify(base ?? null)}`);
@@ -208,7 +243,9 @@ function refreshDiagnosticSnapshot(catalog, targetKey, live, overlay = null) {
   const ri = entry.resolvedInputs;
   const pinsOverlay = Boolean(ri.liveOverlayDigest || ri.liveOverlayBaseDigest);
   if (overlay && overlay.liveOverlayBaseDigest !== live.platformManifestDigest) {
-    throw new Error(`the published live overlay for ${targetKey} is bound to ${overlay.liveOverlayBaseDigest}, but the registry serves ${live.platformManifestDigest}: the overlay is stale; republish it (tunaOS live-overlay.yml) before a diagnostic build`);
+    const err = new Error(`the published live overlay for ${targetKey} is bound to ${overlay.liveOverlayBaseDigest}, but the registry serves ${live.platformManifestDigest}: the overlay is stale; republish it (tunaOS live-overlay.yml) before a diagnostic build`);
+    err.staleOverlay = { targetKey, overlayBase: overlay.liveOverlayBaseDigest, selectedBase: live.platformManifestDigest };
+    throw err;
   }
   if (pinsOverlay && !overlay && ri.liveOverlayBaseDigest !== live.platformManifestDigest) {
     throw new Error(`${targetKey} pins a live overlay bound to ${ri.liveOverlayBaseDigest}; refreshing its image to ${live.platformManifestDigest} needs the overlay pins refreshed too`);
@@ -232,5 +269,5 @@ module.exports = {
   resolveLiveDigests, resolveLiveOverlayPins, catalogEntryFor, pageImageFor, refreshDiagnosticSnapshot,
   LABEL, QUALIFICATION, diagnosticGrantFromEnv, installDiagnosticGrant,
   strictObservedGrantFromEnv, installStrictObservedGrant,
-  parseGateRefusal, gateRefusalMessage, gateRefusalSummary,
+  parseGateRefusal, gateRefusalMessage, gateRefusalSummary, staleOverlaySummary,
 };

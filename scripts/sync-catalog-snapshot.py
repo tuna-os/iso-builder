@@ -4,7 +4,7 @@
 tunaOS owns the target matrix: its scripts/generate-catalog-snapshot.py reads
 tunaos.toml, the published OCI indexes and the committed qualification
 receipts, and writes the snapshot. This repo keeps three copies of it that
-must agree byte for byte (web, native embed, and app.js's fallback constant),
+must agree byte for byte (web, native embed, and catalog.js's fallback constant),
 plus the guided catalog that binds to its snapshotDigest.
 
 Usage:
@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "app" / "public" / "catalog-snapshot.json"
 NATIVE = ROOT / "native" / "catalog-snapshot.json"
-APP_JS = ROOT / "app" / "public" / "app.js"
+CATALOG_JS = ROOT / "app" / "public" / "catalog.js"
 GUIDED = ROOT / "scripts" / "generate-guided-catalog.cjs"
 PREFIX = "const DEFAULT_CATALOG_SNAPSHOT = "
 
@@ -44,11 +44,11 @@ def embedded(doc: dict) -> str:
     return PREFIX + json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + ";"
 
 
-def app_js_with(doc: dict) -> str:
-    lines = APP_JS.read_text(encoding="utf-8").split("\n")
+def catalog_js_with(doc: dict) -> str:
+    lines = CATALOG_JS.read_text(encoding="utf-8").split("\n")
     hits = [i for i, line in enumerate(lines) if line.startswith(PREFIX)]
     if len(hits) != 1:
-        sys.exit(f"{APP_JS} must hold exactly one {PREFIX.strip()} line, found {len(hits)}")
+        sys.exit(f"{CATALOG_JS} must hold exactly one {PREFIX.strip()} line, found {len(hits)}")
     lines[hits[0]] = embedded(doc)
     return "\n".join(lines)
 
@@ -60,8 +60,8 @@ def check() -> int:
         problems.append(f"{WEB} is not in canonical form")
     if NATIVE.read_bytes() != WEB.read_bytes():
         problems.append(f"{NATIVE} differs from {WEB}")
-    if APP_JS.read_text(encoding="utf-8") != app_js_with(doc):
-        problems.append(f"{APP_JS} DEFAULT_CATALOG_SNAPSHOT differs from {WEB}")
+    if CATALOG_JS.read_text(encoding="utf-8") != catalog_js_with(doc):
+        problems.append(f"{CATALOG_JS} DEFAULT_CATALOG_SNAPSHOT differs from {WEB}")
     guided = subprocess.run(["node", str(GUIDED), "--check"], capture_output=True, text=True, check=False)
     if guided.returncode != 0:
         problems.append(f"guided catalog: {guided.stderr.strip().splitlines()[-1] if guided.stderr.strip() else 'drifted'}")
@@ -79,7 +79,7 @@ def main(argv: list[str]) -> int:
     body = render(doc)
     WEB.write_text(body, encoding="utf-8")
     NATIVE.write_text(body, encoding="utf-8")
-    APP_JS.write_text(app_js_with(doc), encoding="utf-8")
+    CATALOG_JS.write_text(catalog_js_with(doc), encoding="utf-8")
     subprocess.run(["node", str(GUIDED)], check=True)
     print(f"imported {len(doc['targets'])} targets, snapshot {doc['snapshotDigest']}")
     return 0

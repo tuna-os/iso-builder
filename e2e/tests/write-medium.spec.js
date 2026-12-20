@@ -235,7 +235,7 @@ test.describe("installer medium one-click download", () => {
 test.describe("installer medium full builder", () => {
   test.describe.configure({ timeout: 120_000 });
 
-  test("a pinned cell offers the download, hides Customize, and keeps the legacy build off", async ({ page }) => {
+  test("a pinned cell offers the download, hides Customize, and labels the legacy build as the fallback", async ({ page }) => {
     const doc = catalogWithPin();
     // A desktop cell: base flavors never attach a catalog entry, and the
     // guided quick view only offers single-desktop standard generic cells.
@@ -287,7 +287,7 @@ test.describe("installer medium full builder", () => {
     expect(await page.evaluate(() => window.__closes)).toBe(1);
     await page.locator("#introspect").click();
     await expect(page.locator("#stage")).toContainText("prepared installer image");
-    await expect(page.locator("#build")).toBeDisabled();
+    await expect(page.locator("#build")).toHaveText("Build the old live ISO (fallback)");
   });
 });
 
