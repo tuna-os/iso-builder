@@ -155,7 +155,7 @@ function createAppHarness({ qualStatus = 'qualified', freeGB = 20, withPin = tru
     appSlice('inspectionStillCurrent', 'function showDeliveryStatus'),
     isoOutputSource.slice(isoOutputSource.indexOf('const MIN_FREE_GB'), isoOutputSource.indexOf('async function finishIsoSink')),
     appSlice('currentInstaller', 'async function checkMediumStorage'),
-    appSlice('build', 'function updateShare'),
+    appSlice('build', '$("introspect").onclick'),
   ].join('\n'), context);
   context.wasmNativeIntrospect = context.tboxIntrospect;
   context.wasmNativeBuildIso = context.tboxBuildIso;
