@@ -67,7 +67,7 @@ function app() {
     appFunction("rebuildCurrentOperation", "function syncOperationOptions"),
     appFunction("syncOperationOptions", "function operationMatchesForm"),
     isoOutputFunction("finishIsoSink", "if (typeof module"),
-    appFunction("showDeliveryStatus", "function prepareDdi"),
+    appFunction("showDeliveryStatus", "// presetSink"),
     appFunction("build", "function updateShare"),
   ].join("\n"), context);
   return { c: context, op, sink, trace, element };
