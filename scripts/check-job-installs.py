@@ -63,18 +63,68 @@ def _exact_npm_package(package):
     return '@' in package and bool(EXACT_VERSION.fullmatch(version))
 
 
+def _apt_authentication_disabled(args):
+    insecure_options = {
+        '--allow-unauthenticated',
+        '--allow-insecure-repositories',
+    }
+    insecure_settings = re.compile(
+        r'(?:APT::Get::AllowUnauthenticated|'
+        r'Acquire::Allow(?:DowngradeTo)?InsecureRepositories)\s*=\s*'
+        r'(?:1|true|yes|on)\Z',
+        re.IGNORECASE,
+    )
+    for index, arg in enumerate(args):
+        option, separator, value = arg.partition('=')
+        if option.lower() in insecure_options and (
+            not separator or value.lower() in {'1', 'true', 'yes', 'on'}
+        ):
+            return True
+        if arg in {'-o', '--option'} and index + 1 < len(args):
+            if insecure_settings.fullmatch(args[index + 1]):
+                return True
+        if option in {'-o', '--option'} and separator:
+            if insecure_settings.fullmatch(value):
+                return True
+    return False
+
+
+def _apt_packages(args):
+    options_with_values = {'-c', '--config-file', '-o', '--option', '-t', '--target-release'}
+    packages = []
+    skip_next = False
+    for arg in args:
+        if skip_next:
+            skip_next = False
+        elif arg in options_with_values:
+            skip_next = True
+        elif not arg.startswith('-'):
+            packages.append(arg)
+    return packages
+
+
 def _safe_install(match, command, privileged=False):
     remainder = command[match.end() - match.start():]
     args = _arguments(remainder)
     kind = match.group().strip()
 
     if kind.startswith(('apt ', 'apt-get ')):
-        packages = [arg for arg in args if not arg.startswith('-')]
+        if _apt_authentication_disabled(args):
+            return False
+        packages = _apt_packages(args)
         if not packages:
             return False
-        # apt verifies packages against the signed Release/Packages hashes,
-        # which counts as the hashed source for this repo.
-        return True
+        if privileged:
+            # apt verifies packages against signed Release/Packages hashes, which counts as the hashed source here.
+            return True
+        return all(
+            re.fullmatch(
+                r'[A-Za-z0-9][A-Za-z0-9+.-]*(?::[A-Za-z0-9-]+)?='
+                r'[A-Za-z0-9][A-Za-z0-9.+:~_-]*',
+                package,
+            )
+            for package in packages
+        )
 
     if privileged:
         return kind == 'npm ci' or ('pip' in kind and '--require-hashes' in args)
