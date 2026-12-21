@@ -207,3 +207,11 @@ def test_ci_runs_checker_as_required_check():
     checker = next(step for step in steps if step.get('name') == 'check install pins')
     assert checker['run'] == 'python scripts/check-job-installs.py'
     assert 'continue-on-error' not in checker
+
+
+def test_native_linux_allows_pinned_package_downgrades():
+    workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+    steps = workflow['jobs']['native-linux']['steps']
+    install = next(step for step in steps if step.get('name') == 'install GUI toolkit deps')
+
+    assert 'apt-get install -y --allow-downgrades' in install['run']
