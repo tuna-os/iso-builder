@@ -74,6 +74,15 @@ def test_all_workflows_report_unpinned_installs():
     assert 'pip install pytest PyYAML' in result.stdout
 
 
+def test_full_matrix_reports_unpinned_install_in_invoked_just_recipe():
+    findings = CHECKER.check_workflow(ROOT / '.github/workflows/ci.yml')
+
+    assert any(
+        'job full-matrix' in finding and 'apt-get install' in finding
+        for finding in findings
+    ), findings
+
+
 def test_ci_runs_checker_in_report_only_mode():
     workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
     steps = workflow['jobs']['qualification-contract']['steps']

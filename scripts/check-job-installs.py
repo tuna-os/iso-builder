@@ -16,6 +16,8 @@ INSTALL = re.compile(
 )
 SECRET = re.compile(r'\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)', re.IGNORECASE)
 EXACT_VERSION = re.compile(r'v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\Z')
+JUST_RECIPE = re.compile(r'^([A-Za-z][A-Za-z0-9_-]*)(?:\s+[^:\n]+)?:\s*(?:#.*)?$')
+JUST_CALL = re.compile(r'(?<![\w-])just\s+([A-Za-z][A-Za-z0-9_-]*)\b')
 
 
 def values(value):
@@ -125,9 +127,42 @@ def install_commands(run):
     return commands
 
 
+def just_recipes():
+    recipes = {}
+    name = None
+    body = []
+    for line in (ROOT / 'justfile').read_text().splitlines():
+        match = JUST_RECIPE.match(line) if line and not line[0].isspace() else None
+        if match:
+            if name is not None:
+                recipes[name] = '\n'.join(body)
+            name, body = match.group(1), []
+        elif name is not None and (not line.strip() or line[0].isspace()):
+            body.append(line)
+        else:
+            if name is not None:
+                recipes[name] = '\n'.join(body)
+                name, body = None, []
+    if name is not None:
+        recipes[name] = '\n'.join(body)
+    return recipes
+
+
+def invoked_just_recipes(run, recipes, seen=None):
+    seen = set() if seen is None else seen
+    for name in JUST_CALL.findall(run):
+        if name in seen or name not in recipes:
+            continue
+        seen.add(name)
+        body = recipes[name]
+        yield body
+        yield from invoked_just_recipes(body, recipes, seen)
+
+
 def check_workflow(path):
     document = yaml.safe_load(path.read_text()) or {}
     workflow_permissions = document.get('permissions')
+    recipes = just_recipes()
     findings = []
     for job_name, job in (document.get('jobs') or {}).items():
         protected = has_secret(document.get('env')) or has_secret(job) or has_write_permission(
@@ -137,11 +172,13 @@ def check_workflow(path):
             run = step.get('run')
             if not isinstance(run, str):
                 continue
-            for match, command in install_commands(run):
-                if not _safe_install(match, command, privileged=protected):
-                    findings.append(
-                        f'{path.name}: job {job_name}: install without required verification: {command}'
-                    )
+            scripts = (run, *invoked_just_recipes(run, recipes))
+            for script in scripts:
+                for match, command in install_commands(script):
+                    if not _safe_install(match, command, privileged=protected):
+                        findings.append(
+                            f'{path.name}: job {job_name}: install without required verification: {command}'
+                        )
     return findings
 
 
