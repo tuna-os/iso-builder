@@ -12,11 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALL = re.compile(
     r'(?<![\w-])(?:(?:python(?:\d(?:\.\d+)?)?\s+-m\s+pip|pip3?)'
     r'(?:\s+(?:--[A-Za-z][A-Za-z0-9-]*(?:=[^\s]+)?|-[A-Za-z]+))*\s+install|'
-    r'npm\s+(?:ci|install|i)|apt(?:-get)?\s+(?:(?:-(?:o|c|t)|--(?:option|config-file|target-release))\s+[^\s]+\s+|-[^\s]+\s+)*install|'
+    r'npm\s+(?:ci|install|i)|apt(?:-get)?\s+(?:(?:-(?:o|c|t)|--(?:option|config-file|target-release))\s+[^\s]+\s+|--(?:option|config-file|target-release)=[^\s]+\s+|-[^\s]+\s+)*install|'
     r'go\s+install|cargo\s+install)\b'
 )
 SECRET = re.compile(r'\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)', re.IGNORECASE)
 EXACT_VERSION = re.compile(r'v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\Z')
+EXACT_APT_PACKAGE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+.:_-]*=[0-9][A-Za-z0-9.+:~_-]*\Z')
 JUST_RECIPE = re.compile(r'^([A-Za-z][A-Za-z0-9_-]*)(?:\s+[^:\n]+)?:\s*(?:#.*)?$')
 JUST_CALL = re.compile(r'(?<![\w-])just\s+([A-Za-z][A-Za-z0-9_-]*)\b')
 
@@ -90,6 +91,15 @@ def _apt_authentication_disabled(args):
     return False
 
 
+def _apt_uses_config_file(args):
+    return any(
+        arg in {'-c', '--config-file'}
+        or (arg.startswith('-c') and not arg.startswith('--'))
+        or arg.startswith('--config-file=')
+        for arg in args
+    )
+
+
 def _apt_packages(args):
     options_with_values = {'-c', '--config-file', '-o', '--option', '-t', '--target-release'}
     packages = []
@@ -113,15 +123,15 @@ def _safe_install(match, command, privileged=False):
         apt_args = _arguments(command)
         install_index = apt_args.index('install')
         args = apt_args[1:install_index] + apt_args[install_index + 1:]
-        if _apt_authentication_disabled(args):
+        if _apt_authentication_disabled(args) or _apt_uses_config_file(args):
             return False
         packages = _apt_packages(args)
         if not packages or any('/' in package for package in packages):
             return False
-        # apt verifies packages against signed Release/Packages hashes, which
-        # counts as the hashed source for all jobs. Do not pin apt versions:
-        # the archive drops old versions.
-        return True
+        if privileged:
+            # apt verifies package archives against signed repository metadata.
+            return True
+        return all(EXACT_APT_PACKAGE.fullmatch(package) for package in packages)
 
     if privileged:
         return kind == 'npm ci' or ('pip' in kind and '--require-hashes' in args)

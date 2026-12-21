@@ -246,8 +246,11 @@ full-guest-verify:
     # painted fine is reported blank (run 40235407606). jq is used by the
     # harness's evidence printing.
     sudo apt-get install -y --no-install-recommends \
-      qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools socat netpbm python3-pil \
-      imagemagick tesseract-ocr sshpass jq
+      qemu-system-x86=1:8.2.2+ds-0ubuntu1.16 qemu-utils=1:8.2.2+ds-0ubuntu1.16 \
+      ovmf=2024.02-2ubuntu0.10 swtpm=0.7.3-0ubuntu5 swtpm-tools=0.7.3-0ubuntu5 \
+      socat=1.8.0.0-4ubuntu0.1 netpbm=2:11.05.02-1.1build1 python3-pil=10.2.0-1ubuntu1.4 \
+      imagemagick=8:6.9.12.98+dfsg1-5.2build2 tesseract-ocr=5.3.4-1build5 sshpass=1.09-1 \
+      jq=1.7.1-3ubuntu0.24.04.2
 
     echo "Enabling KVM permissions..."
     # A self-hosted pod gets /dev/kvm from a device plugin and has no udev.
@@ -392,15 +395,19 @@ full-strict-inputs:
     set -euo pipefail
     sudo apt-get update -qq
     sudo apt-get install -y --no-install-recommends \
-      xorriso squashfs-tools qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools socat \
-      netpbm python3-pil imagemagick tesseract-ocr sshpass jq
+      xorriso=1:1.5.6-1.1ubuntu3 squashfs-tools=1:4.6.1-1build1 \
+      qemu-system-x86=1:8.2.2+ds-0ubuntu1.16 qemu-utils=1:8.2.2+ds-0ubuntu1.16 \
+      ovmf=2024.02-2ubuntu0.10 swtpm=0.7.3-0ubuntu5 swtpm-tools=0.7.3-0ubuntu5 \
+      socat=1.8.0.0-4ubuntu0.1 netpbm=2:11.05.02-1.1build1 python3-pil=10.2.0-1ubuntu1.4 \
+      imagemagick=8:6.9.12.98+dfsg1-5.2build2 tesseract-ocr=5.3.4-1build5 sshpass=1.09-1 \
+      jq=1.7.1-3ubuntu0.24.04.2
     # A virgl guest (a runner with a DRM render node) scans out through GL, where
     # QEMU's screendump finds no surface; the harness then captures and clicks
     # through VNC with vncdo. marlin-niri and gurnard-pantheon runs
     # 43354056905 / 43354053681 stopped at 'GUI capture unavailable' without
     # it: socat was present, vncdo was not.
     if [ -e /dev/dri/renderD128 ]; then
-      sudo apt-get install -y --no-install-recommends python3-pip
+      sudo apt-get install -y --no-install-recommends python3-pip=24.0+dfsg-1ubuntu1.3
       sudo python3 -m pip install --break-system-packages --no-cache-dir --require-hashes -r requirements/vnc.txt
       command -v vncdo
     fi
@@ -615,10 +622,11 @@ gpu-host-preflight:
     set -euo pipefail
     node="${TBOX_E2E_RENDERNODE:-/dev/dri/renderD128}"
     sudo apt-get update -qq
-    sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils
+    sudo apt-get install -y --no-install-recommends \
+      qemu-system-x86=1:8.2.2+ds-0ubuntu1.16 qemu-utils=1:8.2.2+ds-0ubuntu1.16
     # Ubuntu ships the GL display and device modules separately since QEMU 8.
     if apt-cache show qemu-system-modules-opengl >/dev/null 2>&1; then
-      sudo apt-get install -y --no-install-recommends qemu-system-modules-opengl
+      sudo apt-get install -y --no-install-recommends qemu-system-modules-opengl=1:8.2.2+ds-0ubuntu1.16
     fi
     # The distribution QEMU 8.2 stalls virtio-gpu scanout under egl-headless (the EL10
     # XFCE guest freezes on the install progress page). The strict harness prefers a
