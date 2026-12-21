@@ -52,106 +52,67 @@ func TestWebAndNativeCatalogLoadersPreserveVariantFlavorPlatformCoverage(t *test
 		t.Fatalf("loadEmbeddedCatalogSnapshot: %v", err)
 	}
 
-	// Evaluate the web loader directly in Node against ../app/public/catalog.js,
-	// ../app/public/app.js, and ../app/public/catalog-snapshot.json
-	// so we test the actual JS catalog loader behavior rather than regex-scraping source text.
+	// Evaluate the web catalog and builder configuration modules directly in Node
+	// against their JSON data, without depending on the app orchestration script.
 	nodePath, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatalf("node runtime required for web catalog loader behavioral test: %v", err)
 	}
-	// Reading in Go also makes catalog.js and app.js inputs to go test's result cache.
-	appJS, err := os.ReadFile("../app/public/app.js")
+	var webInput struct {
+		BuilderConfigJS string          `json:"builderConfigJS"`
+		CatalogJS       string          `json:"catalogJS"`
+		Config          json.RawMessage `json:"config"`
+		Snapshot        json.RawMessage `json:"snapshot"`
+	}
+	builderConfigJS, err := os.ReadFile("../app/public/builder-config.js")
 	if err != nil {
-		t.Fatalf("read web loader: %v", err)
+		t.Fatalf("read web builder-config.js: %v", err)
 	}
-
-	var configPrefix []byte
-	for _, file := range []string{"builder-config.js", "builder-config-data.js", "flatpak-defaults.js", "setup-safety.js", "image-ref.js", "relay.js", "iso-output.js", "wasm-engine.js", "package-search.js", "ddi.js", "share-url.js", "operation-state.js", "catalog.js"} {
-		configJS, err := os.ReadFile("../app/public/" + file)
-		if err != nil {
-			t.Fatalf("read builder configuration: %v", err)
-		}
-		configPrefix = append(configPrefix, configJS...)
-		configPrefix = append(configPrefix, '\n')
+	webInput.BuilderConfigJS = string(builderConfigJS)
+	catalogJS, err := os.ReadFile("../app/public/catalog.js")
+	if err != nil {
+		t.Fatalf("read web catalog.js: %v", err)
 	}
-	appJS = append(configPrefix, appJS...)
+	webInput.CatalogJS = string(catalogJS)
+	webInput.Config, err = os.ReadFile("../app/public/builder-config.json")
+	if err != nil {
+		t.Fatalf("read web builder-config.json: %v", err)
+	}
+	webInput.Snapshot, err = os.ReadFile("../app/public/catalog-snapshot.json")
+	if err != nil {
+		t.Fatalf("read web catalog-snapshot.json: %v", err)
+	}
+	webInputRaw, err := json.Marshal(webInput)
+	if err != nil {
+		t.Fatalf("marshal web loader input: %v", err)
+	}
 
 	script := `
-const fs = require("fs");
 const vm = require("vm");
-const snap = JSON.parse(fs.readFileSync("../app/public/catalog-snapshot.json", "utf8"));
-const code = fs.readFileSync(0, "utf8");
-
-const elements = new Map();
-function makeEl(id) {
-  return {
-    id,
-    value: "",
-    textContent: "",
-    innerHTML: "",
-    disabled: false,
-    href: "",
-    dataset: {},
-    selectedOptions: [],
-    setAttribute() {},
-    style: {},
-    children: [],
-    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
-    appendChild(c) { this.children.push(c); return c; },
-    append() {},
-    addEventListener() {},
-    querySelector() { return null; },
-    querySelectorAll() { return []; },
-    closest() { return null; },
-  };
-}
-const sandbox = {
-  console,
-  URL,
-  URLSearchParams,
-  Headers,
-  Blob,
-  setTimeout: () => 0,
-  clearTimeout: () => {},
-  setInterval: () => 0,
-  clearInterval: () => {},
-  performance: { now: () => 0 },
-  location: { search: "", origin: "http://127.0.0.1:8931", pathname: "/" },
-  navigator: { clipboard: { writeText: async () => {} }, storage: {} },
-  document: {
-    hidden: false,
-    getElementById(id) {
-      if (!elements.has(id)) elements.set(id, makeEl(id));
-      return elements.get(id);
-    },
-    createElement(tag) { return makeEl(tag); },
-  },
-  Option: function(text, value) { this.text = text; this.value = value; },
-  fetch: async (url) => {
-    if (String(url).includes("catalog-snapshot.json")) {
-      return { ok: true, json: async () => snap };
-    }
-    return { ok: false, status: 404, json: async () => ({}), text: async () => "" };
-  },
-};
+const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const config = input.config;
+const snap = input.snapshot;
+const sandbox = { console };
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
-vm.runInContext(code + "\n;globalThis.__variants = VARIANTS; globalThis.__findCatalogEntry = findCatalogEntry; globalThis.__loadCatalogSnapshot = loadCatalogSnapshot;", sandbox);
+vm.runInContext(input.builderConfigJS, sandbox);
+vm.runInContext(input.catalogJS, sandbox);
+sandbox.tboxSetCatalogSnapshot(snap);
+const variants = sandbox.TboxBuilderConfig.variants(config, snap);
 
-(async () => {
-  const loadedSnap = await sandbox.__loadCatalogSnapshot();
-  const variants = sandbox.__variants.map((v) => ({
+{
+  const webVariants = variants.map((v) => ({
     id: v.id,
     name: v.name,
     desktops: v.des,
     platforms: {},
   }));
-  for (const v of variants) {
+  for (const v of webVariants) {
     for (const de of v.desktops) {
       const plats = [];
       for (const p of ["linux/amd64", "linux/amd64/v2", "linux/arm64"]) {
-        const entry = sandbox.__findCatalogEntry(v.id, de, p);
+        const entry = sandbox.findCatalogEntry(v.id, de, p);
         if (entry && (entry.scheduled || (entry.availability && entry.availability.available))) {
           if (!plats.includes(entry.target.platform)) plats.push(entry.target.platform);
         }
@@ -160,15 +121,15 @@ vm.runInContext(code + "\n;globalThis.__variants = VARIANTS; globalThis.__findCa
     }
   }
   process.stdout.write(JSON.stringify({
-    snapshotDigest: loadedSnap.snapshotDigest,
-    coverageDigest: loadedSnap.coverageDigest,
-    targetCount: loadedSnap.targets.length,
-    variants,
+    snapshotDigest: snap.snapshotDigest,
+    coverageDigest: snap.coverageDigest,
+    targetCount: snap.targets.length,
+    variants: webVariants,
   }));
-})();
+}
 `
 	cmd := exec.Command(nodePath, "-e", script)
-	cmd.Stdin = bytes.NewReader(appJS)
+	cmd.Stdin = bytes.NewReader(webInputRaw)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("node web catalog evaluation failed: %v\n%s", err, string(out))
