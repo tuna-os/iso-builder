@@ -97,6 +97,7 @@ def test_apt_authentication_disabling_options_fail_in_all_jobs(tmp_path):
         '--allow-unauthenticated',
         '--allow-insecure-repositories',
         '-o Acquire::AllowInsecureRepositories=true',
+        '-oAcquire::AllowInsecureRepositories=true',
         '-o APT::Get::AllowUnauthenticated=true',
     ):
         for job, permissions in (

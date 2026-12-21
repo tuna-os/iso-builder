@@ -88,6 +88,10 @@ def _apt_authentication_disabled(args):
         if option in {'-o', '--option'} and separator:
             if insecure_settings.fullmatch(value):
                 return True
+        if arg.startswith('-o') and arg != '-o':
+            value = arg[2:].removeprefix('=')
+            if insecure_settings.fullmatch(value):
+                return True
     return False
 
 
