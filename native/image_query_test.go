@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/url"
 	"strings"
 	"testing"
 	"unicode"
@@ -26,8 +25,18 @@ func TestFilterCatalogCustomURI(t *testing.T) {
 }
 
 func TestFilterCatalogRejectsInvalidCustomURI(t *testing.T) {
-	if _, err := filterCatalog(nil, "oci://not-an-image"); err == nil {
-		t.Fatal("expected malformed custom image URI to be rejected")
+	for _, uri := range []string{
+		"oci://not-an-image",
+		"oci://ghcr.io/:latest",
+		"oci://ghcr.io//team:latest",
+		"oci://ghcr.io/team/:latest",
+		"oci://ghcr.io/@sha256:abc",
+	} {
+		t.Run(uri, func(t *testing.T) {
+			if _, err := filterCatalog(nil, uri); err == nil {
+				t.Fatalf("expected malformed custom image URI %q to be rejected", uri)
+			}
+		})
 	}
 }
 
@@ -44,6 +53,10 @@ func FuzzFilterCatalog(f *testing.F) {
 		"oci://ghcr.io/team/image:",
 		"oci://ghcr.io/team/image@",
 		"oci://ghcr.io/team/image@sha256:deadbeef",
+		"oci://ghcr.io/:latest",
+		"oci://ghcr.io//team:latest",
+		"oci://ghcr.io/team/:latest",
+		"oci://ghcr.io/@sha256:abc",
 		`oci://ghcr.io/team/"image":latest`,
 		"oci://ghcr.io/team/im age:latest",
 	} {
@@ -66,11 +79,27 @@ func FuzzFilterCatalog(f *testing.F) {
 			t.Fatalf("accepted custom URI containing whitespace or quotes: %q", query)
 		}
 
-		ref, err := url.Parse("oci://" + image.Image)
-		if err != nil || ref.Host == "" || !strings.Contains(ref.Path, "/") {
-			t.Fatalf("accepted custom URI without registry and repository: %q (parsed as %q, err %v)", query, image.Image, err)
+		pathStart := strings.IndexByte(image.Image, '/')
+		if pathStart <= 0 {
+			t.Fatalf("accepted custom URI without registry and repository: %q (parsed as %q)", query, image.Image)
 		}
-		reference := ref.Path[strings.LastIndex(ref.Path, "/")+1:]
+		repoPath := strings.TrimPrefix(image.Image[pathStart:], "/")
+		segments := strings.Split(repoPath, "/")
+		for _, segment := range segments {
+			if segment == "" {
+				t.Fatalf("accepted custom URI with empty repository path segment: %q (parsed as %q)", query, image.Image)
+			}
+		}
+		reference := segments[len(segments)-1]
+		repositoryName := reference
+		if at := strings.IndexByte(repositoryName, '@'); at >= 0 {
+			repositoryName = repositoryName[:at]
+		} else if colon := strings.LastIndex(repositoryName, ":"); colon >= 0 {
+			repositoryName = repositoryName[:colon]
+		}
+		if repositoryName == "" {
+			t.Fatalf("accepted custom URI with empty repository name: %q (parsed as %q)", query, image.Image)
+		}
 		tag := false
 		if colon := strings.LastIndex(reference, ":"); colon > strings.LastIndex(reference, "@") {
 			tag = colon < len(reference)-1
