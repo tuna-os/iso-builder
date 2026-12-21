@@ -61,7 +61,7 @@ def _exact_npm_package(package):
 
 
 def _safe_install(match, command, privileged=False):
-    remainder = command[match.end():]
+    remainder = command[match.end() - match.start():]
     args = _arguments(remainder)
     kind = match.group().strip()
 

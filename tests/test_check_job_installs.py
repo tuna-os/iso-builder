@@ -1,4 +1,5 @@
 """Install pin checker recognizes protected jobs and safe install forms."""
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -8,6 +9,9 @@ import yaml
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / 'scripts/check-job-installs.py'
 FIXTURES = ROOT / 'tests/fixtures/check-job-installs'
+SPEC = importlib.util.spec_from_file_location('check_job_installs', SCRIPT)
+CHECKER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(CHECKER)
 
 
 def run_checker(workflow, *args):
@@ -47,9 +51,26 @@ def test_report_only_reports_findings_without_failing():
     assert 'secret-job' in result.stdout
 
 
-def test_ci_runs_checker_in_report_only_nonblocking_mode():
+def test_prefixed_install_checks_all_package_arguments():
+    command = 'env PIP_NO_CACHE_DIR=1 pip install unpinned-package pinned-package==1.2.3'
+    match, sliced_command = CHECKER.install_commands(command)[0]
+
+    assert not CHECKER._safe_install(match, sliced_command)
+
+
+def test_all_workflows_pass_install_policy():
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)],
+        text=True,
+        capture_output=True,
+        cwd=ROOT,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_ci_runs_checker_as_a_required_step():
     workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
     steps = workflow['jobs']['qualification-contract']['steps']
-    checker = next(step for step in steps if step.get('name') == 'report unpinned installs in protected jobs')
-    assert checker['run'] == 'python scripts/check-job-installs.py --report-only'
-    assert checker['continue-on-error'] is True
+    checker = next(step for step in steps if step.get('name') == 'check unpinned installs in protected jobs')
+    assert checker['run'] == 'python scripts/check-job-installs.py'
+    assert 'continue-on-error' not in checker
