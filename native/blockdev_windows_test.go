@@ -99,6 +99,33 @@ func TestExtractVidPid(t *testing.T) {
 	}
 }
 
+func FuzzExtractVidPid(f *testing.F) {
+	f.Add(`USB\VID_0951&PID_1666\E0D55EA6DC7C61114182`)
+	f.Add(`USB\VID_aBcD&PID_012f\device`)
+	f.Add(`SCSI\Disk&Ven_NVMe&Prod_Samsung`)
+	f.Add(`USB\VID_0951&PID_1666&VID_1234&PID_5678`)
+	f.Add("")
+
+	f.Fuzz(func(t *testing.T, pnpID string) {
+		vidPid := extractVidPid(pnpID)
+		if vidPid == "" {
+			return
+		}
+		if len(vidPid) != 9 || vidPid[4] != ':' {
+			t.Fatalf("extractVidPid(%q) returned malformed VID:PID %q", pnpID, vidPid)
+		}
+		for i := range vidPid {
+			if i == 4 {
+				continue
+			}
+			c := vidPid[i]
+			if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+				t.Fatalf("extractVidPid(%q) returned non-hex VID:PID %q", pnpID, vidPid)
+			}
+		}
+	})
+}
+
 func TestParseUsbipdBusID(t *testing.T) {
 	listing := "BUSID  VID:PID    DEVICE                                                        STATE\n" +
 		"1-3    0951:1666  Kingston DataTraveler 3.0 USB Device                          Not shared\n" +
@@ -114,6 +141,28 @@ func TestParseUsbipdBusID(t *testing.T) {
 	if _, err := parseUsbipdBusID(listing, "ffff:ffff"); err == nil {
 		t.Error("expected an error for a VID:PID not present in the listing")
 	}
+}
+
+func FuzzParseUsbipdBusID(f *testing.F) {
+	listing := "BUSID  VID:PID    DEVICE                                                        STATE\n" +
+		"1-3    0951:1666  Kingston DataTraveler 3.0 USB Device                          Not shared\n" +
+		"2-1    046d:c52b  Logitech USB Receiver                                         Shared\n"
+	f.Add(listing, "0951:1666")
+	f.Add(listing, "ffff:ffff")
+	f.Add("", "")
+
+	f.Fuzz(func(t *testing.T, listing, vidPid string) {
+		busID, err := parseUsbipdBusID(listing, vidPid)
+		if err != nil {
+			if busID != "" {
+				t.Fatalf("parseUsbipdBusID returned bus ID %q with error %v", busID, err)
+			}
+			return
+		}
+		if busID == "" {
+			t.Fatal("parseUsbipdBusID returned an empty bus ID without an error")
+		}
+	})
 }
 
 func TestSelectWSLKernelAsset(t *testing.T) {

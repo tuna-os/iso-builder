@@ -89,7 +89,27 @@ func parseCustomImageURI(raw string) (curatedImage, bool, error) {
 		return curatedImage{}, true, fmt.Errorf("invalid image URI %q", raw)
 	}
 	parsed, err := url.Parse("oci://" + known)
-	if err != nil || parsed.Host == "" || !strings.Contains(parsed.Path, "/") || (!strings.Contains(parsed.Path, ":") && !strings.Contains(parsed.Path, "@")) {
+	if err != nil || parsed.Host == "" {
+		return curatedImage{}, true, fmt.Errorf("image URI must include a registry, repository, and tag or digest")
+	}
+	repoPath := strings.TrimPrefix(parsed.Path, "/")
+	segments := strings.Split(repoPath, "/")
+	if repoPath == "" {
+		return curatedImage{}, true, fmt.Errorf("image URI must include a registry, repository, and tag or digest")
+	}
+	for _, segment := range segments {
+		if segment == "" {
+			return curatedImage{}, true, fmt.Errorf("image URI must include a registry, repository, and tag or digest")
+		}
+	}
+	reference := segments[len(segments)-1]
+	repositoryName := reference
+	if at := strings.IndexByte(repositoryName, '@'); at >= 0 {
+		repositoryName = repositoryName[:at]
+	} else if colon := strings.LastIndex(repositoryName, ":"); colon >= 0 {
+		repositoryName = repositoryName[:colon]
+	}
+	if repositoryName == "" || !hasImageTagOrDigest(parsed.Path) {
 		return curatedImage{}, true, fmt.Errorf("image URI must include a registry, repository, and tag or digest")
 	}
 	image := strings.TrimPrefix(parsed.Host+parsed.Path, "/")
@@ -102,4 +122,18 @@ func parseCustomImageURI(raw string) (curatedImage, bool, error) {
 		Desktop:       "unknown",
 		Architectures: []string{"amd64", "arm64"},
 	}, true, nil
+}
+
+func hasImageTagOrDigest(path string) bool {
+	reference := path[strings.LastIndex(path, "/")+1:]
+	tagColon := strings.LastIndex(reference, ":")
+	at := strings.LastIndex(reference, "@")
+	if tagColon > at && tagColon < len(reference)-1 {
+		return true
+	}
+	if at < 0 {
+		return false
+	}
+	algorithm, encoded, ok := strings.Cut(reference[at+1:], ":")
+	return ok && algorithm != "" && encoded != ""
 }
