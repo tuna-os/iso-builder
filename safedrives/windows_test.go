@@ -56,3 +56,22 @@ func TestParseWin32DiskDrives(t *testing.T) {
 		t.Fatalf("empty: %v %+v", err, none)
 	}
 }
+
+func FuzzParseWin32DiskDrives(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		" \r\n",
+		`{"DeviceID":"\\\\.\\PHYSICALDRIVE0","Model":"USB Flash","Size":32000000000,"InterfaceType":"USB","MediaType":"Removable Media","Index":0}`,
+		`[{"DeviceID":"\\\\.\\PHYSICALDRIVE0","Size":32000000000},{"DeviceID":"\\\\.\\PHYSICALDRIVE1","Size":64000000000,"Index":1}]`,
+		`[]`,
+		`null`,
+		`{"Size":"not a number"}`,
+		`[`,
+	} {
+		f.Add([]byte(seed))
+	}
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		_, _ = ParseWin32DiskDrives(data)
+	})
+}
