@@ -30,7 +30,7 @@ jobs:
       matrix:
         include:
           - { module: native, goos: linux }
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -69,8 +69,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgl1-mesa-dev=25.2.8-0ubuntu0.24.04.2 xorg-dev=1:7.7+23ubuntu3 libxxf86vm-dev=1:1.1.4-1build4 \
-            libwayland-dev=1.22.0-2.1build1 libxkbcommon-dev=1.6.0-1build1
+            libgl1-mesa-dev xorg-dev libxxf86vm-dev \
+            libwayland-dev libxkbcommon-dev
 
       - name: install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0

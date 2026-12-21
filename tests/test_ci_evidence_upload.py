@@ -66,10 +66,7 @@ def test_guest_step_installs_what_the_strict_walkthrough_measures_with():
     run = recipe('full-guest-verify')
     install = run[run.index('apt-get install'):]
     install = install[:install.index('\n\n')]
-    packages = {
-        argument.split('=', 1)[0]
-        for argument in install.replace('\\', ' ').split()
-    }
+    packages = set(install.replace('\\', ' ').split())
     # Without ImageMagick and tesseract the walkthrough reports every frame blank.
     assert {'imagemagick', 'tesseract-ocr', 'sshpass', 'jq'} <= packages
     # Still present: what the harness needs to boot the guest with a TPM.

@@ -12,10 +12,7 @@ WALKTHROUGH = ROOT / 'native/e2e/walkthrough.sh'
 def test_native_linux_installs_walkthrough_deps():
     steps = WORKFLOW['jobs']['native-linux']['steps']
     install = next(s for s in steps if s.get('name') == 'install GUI toolkit deps')['run']
-    packages = {
-        argument.split('=', 1)[0]
-        for argument in install.replace('\\', ' ').split()
-    }
+    packages = set(install.replace('\\', ' ').split())
     assert {'xvfb', 'xdotool', 'x11-apps', 'netpbm', 'imagemagick'} <= packages
 
 

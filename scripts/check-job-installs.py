@@ -1,5 +1,16 @@
 #!/usr/bin/env python3
-"""Report package installs without hashes or exact versions in GitHub Actions jobs."""
+"""Report package installs without hashes or exact versions in GitHub Actions jobs.
+
+Jobs that hold a non-GITHUB_TOKEN secret or a write permission must install from
+hashed files. Other jobs must pin exact versions.
+
+apt is exempt from version pins in both kinds of job. It checks each archive
+against signed repository metadata, and Ubuntu drops superseded versions from
+its indexes, so an exact pin fails at the next update. The exemption covers only
+literal package names from the configured repositories: options that override the
+apt configuration or disable authentication, local paths and shell expansions
+are still reported.
+"""
 import argparse
 import re
 import shlex
@@ -20,7 +31,7 @@ INSTALL = re.compile(
 )
 SECRET = re.compile(r'\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)', re.IGNORECASE)
 EXACT_VERSION = re.compile(r'v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\Z')
-EXACT_APT_PACKAGE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+.:_-]*=[0-9][A-Za-z0-9.+:~_-]*\Z')
+APT_PACKAGE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+.:_-]*(?:=[A-Za-z0-9.+:~_-]+)?\Z')
 JUST_RECIPE = re.compile(r'^([A-Za-z][A-Za-z0-9_-]*)(?:\s+[^:\n]+)?:\s*(?:#.*)?$')
 JUST_CALL = re.compile(r'(?<![\w-])just\s+([A-Za-z][A-Za-z0-9_-]*)\b')
 
@@ -118,12 +129,8 @@ def _safe_install(match, command, privileged=False):
         if _apt_authentication_disabled(args) or _apt_overrides_config(args):
             return False
         packages = _apt_packages(args)
-        if not packages or any('/' in package for package in packages):
-            return False
-        if privileged:
-            # apt verifies package archives against signed repository metadata.
-            return True
-        return all(EXACT_APT_PACKAGE.fullmatch(package) for package in packages)
+        # No version pin is required: see the apt exemption in the module docstring.
+        return bool(packages) and all(APT_PACKAGE.fullmatch(package) for package in packages)
 
     if privileged:
         return kind == 'npm ci' or ('pip' in kind and '--require-hashes' in args)
@@ -235,7 +242,7 @@ def check_workflow(path):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         '--workflows-dir',
         type=Path,

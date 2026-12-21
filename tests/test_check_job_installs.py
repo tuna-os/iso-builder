@@ -56,16 +56,16 @@ def test_apt_install_local_deb_in_protected_job_fails(tmp_path):
     assert result.returncode == 1, result.stdout + result.stderr
 
 
-def test_unpinned_apt_install_in_unprotected_job_fails(tmp_path):
+def test_unversioned_apt_install_in_unprotected_job_passes(tmp_path):
     workflow = tmp_path / 'apt.yml'
     workflow.write_text(
         'jobs:\n'
         '  unprotected:\n'
         '    steps:\n'
-        '      - run: sudo apt-get install -y unpinned-package\n'
+        '      - run: sudo apt-get install -y package\n'
     )
     result = run_checker(workflow)
-    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_exact_version_apt_install_in_unprotected_job_passes(tmp_path):
@@ -80,16 +80,17 @@ def test_exact_version_apt_install_in_unprotected_job_passes(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_nonliteral_apt_version_in_unprotected_job_fails(tmp_path):
-    workflow = tmp_path / 'apt.yml'
-    workflow.write_text(
-        'jobs:\n'
-        '  unprotected:\n'
-        '    steps:\n'
-        '      - run: sudo apt-get install -y package=$PACKAGE_VERSION\n'
-    )
-    result = run_checker(workflow)
-    assert result.returncode == 1, result.stdout + result.stderr
+def test_nonliteral_apt_package_is_rejected_in_all_jobs():
+    # An expansion could name a local .deb, which no signed metadata covers.
+    for command in (
+        'apt-get install -y package=$PACKAGE_VERSION',
+        'apt-get install -y "$PACKAGE"',
+        'apt-get install -y ${PACKAGE}',
+    ):
+        commands = CHECKER.install_commands(command)
+        assert len(commands) == 1, command
+        for privileged in (True, False):
+            assert not CHECKER._safe_install(*commands[0], privileged=privileged), (command, privileged)
 
 
 def test_apt_authentication_disabling_options_fail_in_all_jobs(tmp_path):
@@ -242,9 +243,23 @@ def test_ci_runs_checker_as_required_check():
     assert 'continue-on-error' not in checker
 
 
-def test_native_linux_allows_pinned_package_downgrades():
-    workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
-    steps = workflow['jobs']['native-linux']['steps']
-    install = next(step for step in steps if step.get('name') == 'install GUI toolkit deps')
-
-    assert 'apt-get install -y --allow-downgrades' in install['run']
+def test_repository_apt_installs_do_not_pin_versions():
+    """Ubuntu drops superseded versions from its indexes, so an exact pin starts to fail."""
+    scripts = list(CHECKER.just_recipes().values())
+    for path in (ROOT / '.github/workflows').glob('*.yml'):
+        for job in yaml.safe_load(path.read_text())['jobs'].values():
+            scripts += [step['run'] for step in job.get('steps') or [] if 'run' in step]
+    commands = [
+        command
+        for script in scripts
+        for match, command in CHECKER.install_commands(script)
+        if match.group().startswith('apt')
+    ]
+    assert commands
+    pinned = [
+        (command, argument)
+        for command in commands
+        for argument in command.split()
+        if not argument.startswith('-') and '=' in argument
+    ]
+    assert not pinned, pinned
