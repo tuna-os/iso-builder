@@ -9,10 +9,13 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+SHELL_WORD = r'''(?:"[^"]*"|'[^']*'|[^\s;&|"'])+'''
 INSTALL = re.compile(
     r'(?<![\w-])(?:(?:python(?:\d(?:\.\d+)?)?\s+-m\s+pip|pip3?)'
     r'(?:\s+(?:--[A-Za-z][A-Za-z0-9-]*(?:=[^\s]+)?|-[A-Za-z]+))*\s+install|'
-    r'npm\s+(?:ci|install|i)|apt(?:-get)?\s+(?:(?:-(?:o|c|t)|--(?:option|config-file|target-release))\s+[^\s]+\s+|--(?:option|config-file|target-release)=[^\s]+\s+|-[^\s]+\s+)*install|'
+    r'npm\s+(?:ci|install|i)|'
+    # Any option, with an optional separate (possibly quoted) value, may precede install.
+    r'apt(?:-get)?\s+(?:-' + SHELL_WORD + r'\s+(?:(?!install\b|-)' + SHELL_WORD + r'\s+)?)*install|'
     r'go\s+install|cargo\s+install)\b'
 )
 SECRET = re.compile(r'\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)', re.IGNORECASE)
@@ -70,42 +73,27 @@ def _apt_authentication_disabled(args):
         '--allow-unauthenticated',
         '--allow-insecure-repositories',
     }
-    insecure_settings = re.compile(
-        r'(?:APT::Get::AllowUnauthenticated|'
-        r'Acquire::Allow(?:DowngradeTo)?InsecureRepositories)\s*=\s*'
-        r'(?:1|true|yes|on)\Z',
-        re.IGNORECASE,
-    )
-    for index, arg in enumerate(args):
+    for arg in args:
         option, separator, value = arg.partition('=')
         if option.lower() in insecure_options and (
             not separator or value.lower() in {'1', 'true', 'yes', 'on'}
         ):
             return True
-        if arg in {'-o', '--option'} and index + 1 < len(args):
-            if insecure_settings.fullmatch(args[index + 1]):
-                return True
-        if option in {'-o', '--option'} and separator:
-            if insecure_settings.fullmatch(value):
-                return True
-        if arg.startswith('-o') and arg != '-o':
-            value = arg[2:].removeprefix('=')
-            if insecure_settings.fullmatch(value):
-                return True
     return False
 
 
-def _apt_uses_config_file(args):
+def _apt_overrides_config(args):
+    """Any -o or -c setting can replace APT's trusted keys, sources or verification."""
     return any(
-        arg in {'-c', '--config-file'}
-        or (arg.startswith('-c') and not arg.startswith('--'))
-        or arg.startswith('--config-file=')
+        arg.partition('=')[0].lower() in {'--option', '--config-file'}
+        # Short options can be clustered (-yo); -t takes the rest of its word as a value.
+        or re.match(r'-[^-oct=]*[oc]', arg)
         for arg in args
     )
 
 
 def _apt_packages(args):
-    options_with_values = {'-c', '--config-file', '-o', '--option', '-t', '--target-release'}
+    options_with_values = {'-t', '--target-release'}
     packages = []
     skip_next = False
     for arg in args:
@@ -127,7 +115,7 @@ def _safe_install(match, command, privileged=False):
         apt_args = _arguments(command)
         install_index = apt_args.index('install')
         args = apt_args[1:install_index] + apt_args[install_index + 1:]
-        if _apt_authentication_disabled(args) or _apt_uses_config_file(args):
+        if _apt_authentication_disabled(args) or _apt_overrides_config(args):
             return False
         packages = _apt_packages(args)
         if not packages or any('/' in package for package in packages):

@@ -153,6 +153,38 @@ def test_apt_config_file_is_rejected_in_all_jobs(tmp_path):
             assert result.returncode == 1, (job, option, result.stdout + result.stderr)
 
 
+def test_apt_config_overrides_are_rejected_in_all_jobs():
+    for command in (
+        'apt-get -o Dir::Etc::trusted=/tmp/attacker.gpg '
+        '-o Dir::Etc::sourcelist=/tmp/attacker.list install package=1.2.3',
+        'apt-get install -o Dir::Etc::trustedparts=/tmp/keys package=1.2.3',
+        'apt-get install -oDir::Etc::sourceparts=/tmp/sources package=1.2.3',
+        'apt-get install --option Dir::Etc=/tmp/apt package=1.2.3',
+        'apt-get install --option=Dir::Etc=/tmp/apt package=1.2.3',
+        'apt-get --option=Dir::Etc=/tmp/apt install package=1.2.3',
+        'apt-get -yo Dir::Etc=/tmp/apt install package=1.2.3',
+        'apt-get install -yqqoDir::Etc=/tmp/apt package=1.2.3',
+        'apt-get -yc /tmp/apt.conf install package=1.2.3',
+        'apt-get -o "Dir::Etc = /tmp/apt" install package=1.2.3',
+    ):
+        commands = CHECKER.install_commands(command)
+        assert len(commands) == 1, command
+        for privileged in (True, False):
+            assert not CHECKER._safe_install(*commands[0], privileged=privileged), (command, privileged)
+
+
+def test_apt_options_without_config_overrides_pass():
+    for command in (
+        'apt-get -qq update && apt-get install -y package=1.2.3',
+        'apt-get -y -t noble-proposed install package=1.2.3',
+        'apt-get install -tnoble-proposed -q=2 package=1.2.3',
+    ):
+        commands = CHECKER.install_commands(command)
+        assert len(commands) == 1, command
+        for privileged in (True, False):
+            assert CHECKER._safe_install(*commands[0], privileged=privileged), (command, privileged)
+
+
 def test_unpinned_installs_in_all_jobs_are_reported():
     result = run_checker(FIXTURES / 'fail.yml')
     assert result.returncode == 1
