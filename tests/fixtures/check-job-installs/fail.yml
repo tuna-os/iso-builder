@@ -1,0 +1,17 @@
+name: install policy failure
+permissions:
+  contents: read
+jobs:
+  secret-job:
+    steps:
+      - run: python -m pip install pytest
+        env:
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+      - run: sudo apt-get install -y package
+  write-job:
+    permissions:
+      attestations: write
+    steps:
+      - run: npm install package
+      - run: go install example.com/tool
+      - run: cargo install tool
