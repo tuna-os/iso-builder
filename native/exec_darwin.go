@@ -51,12 +51,6 @@ const (
 	// Fedora-Cloud-44-1.7-x86_64-CHECKSUM file.
 	fedoraCloudImageSHA256 = "28680fe5b371a5a82ebf43a31926e086a168e59949d03969c5093e7071f90b7f"
 	vmRootDiskSize         = "30G" // headroom for podman's layer storage — see native/README.md, undersizing this produces confusing corrupted-layer errors, not a clean "out of space"
-	// tackleboxRef is the tacklebox commit built inside the guest.
-	// Pinned to a commit SHA (not a branch) so a build today and a build
-	// next month behave the same way — a moving branch would execute
-	// whatever the upstream pushed last (iso-builder#115). Update by
-	// review when a new tacklebox release should be shipped.
-	tackleboxRef = "abd698c1f643ae7890a9f4d8ce3cd6ea49fb7f71"
 )
 
 // installQEMU tries `brew install qemu` if Homebrew is present. If it
@@ -278,12 +272,12 @@ func helperVMArgs(vmDisk, seedISO, rawDrive string, sshPort, vncDisplay int) []s
 // tackleboxCloneAndBuild is the shell fragment every remote command needs
 // first: clone tacklebox at the pinned ref and build the same binary the
 // Linux path already runs directly.
-const tackleboxCloneAndBuild = `set -e
+func tackleboxCloneAndBuild() string {
+	return `set -e
 sudo dnf install -y --setopt=install_weak_deps=False git golang podman skopeo gdisk dosfstools systemd-boot-unsigned wayland-devel >/dev/null
-git clone --depth 1 --branch ` + tackleboxRef + ` https://github.com/tuna-os/tacklebox.git
-cd tacklebox
-go build -o tacklebox ./cmd/tacklebox
+` + tackleboxCloneScript(tackleboxRef, "https://github.com/tuna-os/tacklebox.git") + `go build -o tacklebox ./cmd/tacklebox
 `
+}
 
 // executeTacklebox on macOS boots a helper VM, raw-attaches drivePath, and
 // runs tacklebox build/add/update inside it (all three take the same
@@ -303,7 +297,7 @@ func executeTacklebox(subcommand, recipePath, drivePath string, onLine func(stri
 		return fmt.Errorf("copy recipe into VM: %w", err)
 	}
 
-	script := tackleboxCloneAndBuild + fmt.Sprintf("sudo ./tacklebox %s --yes /home/tbox/recipe.json /dev/vdc\n", subcommand)
+	script := tackleboxCloneAndBuild() + fmt.Sprintf("sudo ./tacklebox %s --yes /home/tbox/recipe.json /dev/vdc\n", subcommand)
 	return runRemote(client, script, onLine)
 }
 
@@ -325,7 +319,7 @@ func runTackleboxArgs(drivePath string, argsForDevice func(device string) []stri
 	}
 	defer cleanup()
 
-	script := tackleboxCloneAndBuild + "sudo ./tacklebox"
+	script := tackleboxCloneAndBuild() + "sudo ./tacklebox"
 	for _, a := range argsForDevice("/dev/vdc") {
 		script += " " + a
 	}

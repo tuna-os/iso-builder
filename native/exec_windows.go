@@ -96,7 +96,7 @@ func executeTacklebox(subcommand, recipePath, drivePath string, onLine func(stri
 		return fmt.Errorf("copy recipe into WSL2: %w", err)
 	}
 
-	script := wslTackleboxCloneAndBuild + fmt.Sprintf("sudo ./tacklebox %s --yes %s %s\n", subcommand, winRecipePath, guestDevice)
+	script := wslTackleboxCloneAndBuild() + fmt.Sprintf("sudo ./tacklebox %s --yes %s %s\n", subcommand, winRecipePath, guestDevice)
 	return runWSLScript(script, onLine)
 }
 
@@ -112,7 +112,7 @@ func runTackleboxArgs(drivePath string, argsFn func(guestDevice string) []string
 	}
 	args := argsFn(guestDevice)
 
-	script := wslTackleboxCloneAndBuild + "sudo ./tacklebox"
+	script := wslTackleboxCloneAndBuild() + "sudo ./tacklebox"
 	for _, a := range args {
 		script += " " + a
 	}
@@ -124,13 +124,13 @@ func runTackleboxArgs(drivePath string, argsFn func(guestDevice string) []string
 // needs first — clone tacklebox at the pinned ref and build the same
 // binary the Linux path already runs directly. Shared by executeTacklebox
 // (build/add) and isManagedDrive (status, managed_windows.go).
-const wslTackleboxCloneAndBuild = `set -e
+func wslTackleboxCloneAndBuild() string {
+	return `set -e
 sudo apt-get update -qq
 sudo apt-get install -y -qq git golang-go podman skopeo gdisk dosfstools systemd-boot >/dev/null
-git clone --depth 1 --branch abd698c1f643ae7890a9f4d8ce3cd6ea49fb7f71 https://github.com/tuna-os/tacklebox.git
-cd tacklebox
-go build -o tacklebox ./cmd/tacklebox
+` + tackleboxCloneScript(tackleboxRef, "https://github.com/tuna-os/tacklebox.git") + `go build -o tacklebox ./cmd/tacklebox
 `
+}
 
 // checkWSL2 confirms a WSL2 distro is available. If not, it returns a
 // *PrerequisiteError carrying an automatic fix — this app's whole audience

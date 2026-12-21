@@ -71,7 +71,3 @@ func writeLiveOverlayScript(path, base, desktop string) error {
 	b.WriteString("exit 0\n")
 	return os.WriteFile(path, []byte(b.String()), 0755)
 }
-
-func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
-}
