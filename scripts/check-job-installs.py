@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALL = re.compile(
     r'(?<![\w-])(?:(?:python(?:\d(?:\.\d+)?)?\s+-m\s+pip|pip3?)'
     r'(?:\s+(?:--[A-Za-z][A-Za-z0-9-]*(?:=[^\s]+)?|-[A-Za-z]+))*\s+install|'
-    r'npm\s+(?:ci|install|i)|apt(?:-get)?\s+(?:-[^\s]+\s+)*install|go\s+install|cargo\s+install)\b'
+    r'npm\s+(?:ci|install|i)|apt(?:-get)?\s+(?:(?:-(?:o|c|t)|--(?:option|config-file|target-release))\s+[^\s]+\s+|-[^\s]+\s+)*install|'
+    r'go\s+install|cargo\s+install)\b'
 )
 SECRET = re.compile(r'\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)', re.IGNORECASE)
 EXACT_VERSION = re.compile(r'v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\Z')
@@ -109,6 +110,9 @@ def _safe_install(match, command, privileged=False):
     kind = match.group().strip()
 
     if kind.startswith(('apt ', 'apt-get ')):
+        apt_args = _arguments(command)
+        install_index = apt_args.index('install')
+        args = apt_args[1:install_index] + apt_args[install_index + 1:]
         if _apt_authentication_disabled(args):
             return False
         packages = _apt_packages(args)

@@ -89,6 +89,20 @@ def test_apt_authentication_disabling_options_fail_in_all_jobs(tmp_path):
             assert result.returncode == 1, (job, option, result.stdout + result.stderr)
 
 
+def test_apt_authentication_disabling_option_before_install_fails(tmp_path):
+    workflow = tmp_path / 'apt.yml'
+    workflow.write_text(
+        'jobs:\n'
+        '  unprotected:\n'
+        '    steps:\n'
+        '      - run: sudo apt-get -o Acquire::AllowInsecureRepositories=true install package\n'
+    )
+
+    result = run_checker(workflow)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+
+
 def test_unpinned_installs_in_all_jobs_are_reported():
     result = run_checker(FIXTURES / 'fail.yml')
     assert result.returncode == 1
