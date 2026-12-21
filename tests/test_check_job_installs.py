@@ -42,7 +42,7 @@ def test_apt_install_in_protected_job_passes(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_unpinned_apt_install_in_unprotected_job_fails(tmp_path):
+def test_apt_install_in_unprotected_job_passes(tmp_path):
     workflow = tmp_path / 'apt.yml'
     workflow.write_text(
         'jobs:\n'
@@ -51,8 +51,7 @@ def test_unpinned_apt_install_in_unprotected_job_fails(tmp_path):
         '      - run: sudo apt-get install -y unpinned-package\n'
     )
     result = run_checker(workflow)
-    assert result.returncode == 1
-    assert 'unpinned-package' in result.stdout
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_exact_version_apt_install_in_unprotected_job_passes(tmp_path):
@@ -67,24 +66,27 @@ def test_exact_version_apt_install_in_unprotected_job_passes(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_apt_authentication_disabling_options_in_protected_job_fail(tmp_path):
+def test_apt_authentication_disabling_options_fail_in_all_jobs(tmp_path):
     for option in (
         '--allow-unauthenticated',
         '--allow-insecure-repositories',
         '-o Acquire::AllowInsecureRepositories=true',
         '-o APT::Get::AllowUnauthenticated=true',
     ):
-        workflow = tmp_path / 'apt.yml'
-        workflow.write_text(
-            'jobs:\n'
-            '  protected:\n'
-            '    permissions:\n'
-            '      id-token: write\n'
-            '    steps:\n'
-            f'      - run: sudo apt-get install {option} -y package\n'
-        )
-        result = run_checker(workflow)
-        assert result.returncode == 1, (option, result.stdout + result.stderr)
+        for job, permissions in (
+            ('protected', '    permissions:\n      id-token: write\n'),
+            ('unprotected', ''),
+        ):
+            workflow = tmp_path / 'apt.yml'
+            workflow.write_text(
+                'jobs:\n'
+                f'  {job}:\n'
+                f'{permissions}'
+                '    steps:\n'
+                f'      - run: sudo apt-get install {option} -y package\n'
+            )
+            result = run_checker(workflow)
+            assert result.returncode == 1, (job, option, result.stdout + result.stderr)
 
 
 def test_unpinned_installs_in_all_jobs_are_reported():

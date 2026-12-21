@@ -114,17 +114,10 @@ def _safe_install(match, command, privileged=False):
         packages = _apt_packages(args)
         if not packages:
             return False
-        if privileged:
-            # apt verifies packages against signed Release/Packages hashes, which counts as the hashed source here.
-            return True
-        return all(
-            re.fullmatch(
-                r'[A-Za-z0-9][A-Za-z0-9+.-]*(?::[A-Za-z0-9-]+)?='
-                r'[A-Za-z0-9][A-Za-z0-9.+:~_-]*',
-                package,
-            )
-            for package in packages
-        )
+        # apt verifies packages against signed Release/Packages hashes, which
+        # counts as the hashed source for all jobs. Do not pin apt versions:
+        # the archive drops old versions.
+        return True
 
     if privileged:
         return kind == 'npm ci' or ('pip' in kind and '--require-hashes' in args)
