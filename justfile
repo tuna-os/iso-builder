@@ -401,7 +401,7 @@ full-strict-inputs:
     # it: socat was present, vncdo was not.
     if [ -e /dev/dri/renderD128 ]; then
       sudo apt-get install -y --no-install-recommends python3-pip
-      sudo python3 -m pip install --break-system-packages --no-cache-dir vncdotool
+      sudo python3 -m pip install --break-system-packages --no-cache-dir --require-hashes -r requirements/vnc.txt
       command -v vncdo
     fi
     IFS=: read -r variant flavor <<< "$EDITION_REF"
