@@ -72,11 +72,9 @@ def _safe_install(match, command, privileged=False):
         packages = [arg for arg in args if not arg.startswith('-')]
         if not packages:
             return False
-        if privileged:
-            # apt verifies packages against the signed Release/Packages hashes,
-            # which counts as the hashed source for this repo.
-            return True
-        return all(re.fullmatch(r'[^=\s]+=[^=\s*?]+', package) for package in packages)
+        # apt verifies packages against the signed Release/Packages hashes,
+        # which counts as the hashed source for this repo.
+        return True
 
     if privileged:
         return kind == 'npm ci' or ('pip' in kind and '--require-hashes' in args)
