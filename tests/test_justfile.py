@@ -33,7 +33,7 @@ def workflow_recipes():
 
 def test_workflows_call_recipes():
     names = {recipe for _, _, recipe in workflow_recipes()}
-    assert {'ci-cleanup', 'ci-reap-stale', 'full-build', 'full-guest-verify', 'e2e-gate', 'wasm-build'} <= names
+    assert {'ci-cleanup', 'full-build', 'full-guest-verify', 'e2e-gate', 'wasm-build'} <= names
 
 
 @needs_just

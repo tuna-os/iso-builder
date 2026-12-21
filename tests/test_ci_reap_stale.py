@@ -284,7 +284,7 @@ def test_reaper_workflow_is_scheduled_dry_by_default_and_least_privilege():
     job = wf['jobs']['reap']
     assert job['permissions'] == {'contents': 'read', 'actions': 'write'}
     step = next(s for s in job['steps'] if 'ci-reap-stale' in s.get('run', ''))
-    assert step['run'].strip() == 'just ci-reap-stale'
+    assert step['run'].strip() == 'python3 scripts/ci-reap-stale.py'
     # scheduled runs are live; only a dispatch can ask for a dry run
     assert "github.event_name == 'workflow_dispatch' && inputs.dry_run" in step['env']['DRY_RUN']
     assert step['env']['DRY_RUN'].endswith("'0' }}")

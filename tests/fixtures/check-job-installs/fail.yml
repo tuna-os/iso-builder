@@ -1,0 +1,31 @@
+name: install policy failure
+permissions:
+  contents: read
+jobs:
+  secret-job:
+    steps:
+      - run: python -m pip install pytest
+        env:
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+      - run: python -m pip --disable-pip-version-check install boto3
+      - run: sudo apt install -y package
+      - run: sudo apt-get install -y package
+  id-token-job:
+    permissions:
+      id-token: write
+    steps:
+      - run: python -m pip install pytest==8.3.5
+  write-job:
+    permissions:
+      attestations: write
+    steps:
+      - run: npm install package
+      - run: npm install package@1.2.3
+      - run: sudo apt-get install -y package=1.2.3
+      - run: go install example.com/tool
+      - run: go install example.com/tool@v1.2.3
+      - run: cargo install tool
+      - run: cargo install tool --version 1.2.3
+  unprotected-job:
+    steps:
+      - run: python -m pip install pytest PyYAML

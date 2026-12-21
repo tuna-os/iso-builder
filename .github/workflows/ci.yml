@@ -208,6 +208,8 @@ jobs:
       - name: install just and erofs-utils
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends just erofs-utils
       - run: python -m pip install pytest PyYAML
+      - name: report install pin findings
+        run: python scripts/check-job-installs.py --report-only
       - run: python -m pytest -q tests
       - run: node --test tests/*.test.cjs
       # The strict harness (harness/, moved from tunaOS 371bd482) and the tunaOS
@@ -225,9 +227,6 @@ jobs:
     if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && (needs.changes.result != 'success' || needs.changes.outputs.native == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write # Codecov OIDC upload
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -287,13 +286,13 @@ jobs:
         working-directory: native
         run: go tool cover -func coverage.out
 
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7.1.1
+      - name: upload native coverage artifact
+        uses: actions/upload-artifact@v7.0.2
         with:
-          files: native/coverage.out
-          # OIDC instead of a stored CODECOV_TOKEN secret; the job grants id-token: write.
-          use_oidc: true
-          fail_ci_if_error: false
+          name: native-coverage
+          path: native/coverage.out
+          if-no-files-found: error
+          retention-days: 1
 
       - name: go build
         working-directory: native
@@ -322,6 +321,31 @@ jobs:
             ${{ steps.go-env.outputs.modcache }}
             ${{ steps.go-env.outputs.buildcache }}
           key: go-native-linux-${{ runner.os }}-${{ hashFiles('native/go.mod', 'native/go.sum') }}
+
+  native-coverage:
+    needs: native-linux
+    if: ${{ !cancelled() && needs.native-linux.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # Codecov OIDC upload
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: native-coverage
+          path: native
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7.1.1
+        with:
+          files: native/coverage.out
+          use_oidc: true
+          fail_ci_if_error: false
 
   native-windows:
     # Dispatch is the full-matrix entry point, and a matrix sweep has no
