@@ -10,8 +10,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = re.compile(
-    r'(?<![\w-])(?:python(?:\d(?:\.\d+)?)?\s+-m\s+pip\s+install|pip3?\s+install|npm\s+(?:ci|install|i)|'
-    r'apt-get\s+(?:-[^\s]+\s+)*install|go\s+install|cargo\s+install)\b'
+    r'(?<![\w-])(?:(?:python(?:\d(?:\.\d+)?)?\s+-m\s+pip|pip3?)'
+    r'(?:\s+(?:--[A-Za-z][A-Za-z0-9-]*(?:=[^\s]+)?|-[A-Za-z]+))*\s+install|'
+    r'npm\s+(?:ci|install|i)|apt(?:-get)?\s+(?:-[^\s]+\s+)*install|go\s+install|cargo\s+install)\b'
 )
 SECRET = re.compile(r'\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)', re.IGNORECASE)
 EXACT_VERSION = re.compile(r'v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\Z')
@@ -81,7 +82,7 @@ def _safe_install(match, command, privileged=False):
             re.fullmatch(r'[A-Za-z0-9_.-]+(?:\[[A-Za-z0-9_,.-]+\])?(?:===|==)[A-Za-z0-9][A-Za-z0-9.+!_-]*', arg)
             for arg in packages
         )
-    if 'apt-get' in kind:
+    if kind.startswith(('apt ', 'apt-get ')):
         packages = [arg for arg in args if not arg.startswith('-')]
         return bool(packages) and all(
             re.fullmatch(r'[A-Za-z0-9+.-]+=[A-Za-z0-9:~.+-]+', arg) for arg in packages

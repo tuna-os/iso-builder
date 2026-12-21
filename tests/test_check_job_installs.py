@@ -37,6 +37,8 @@ def test_unpinned_installs_in_all_jobs_are_reported():
     assert 'unprotected-job' in result.stdout
     assert 'pip install pytest==8.3.5' in result.stdout
     assert 'pip install pytest' in result.stdout
+    assert 'pip --disable-pip-version-check install boto3' in result.stdout
+    assert 'apt install' in result.stdout
     assert 'apt-get install' in result.stdout
     assert 'npm install package' in result.stdout
     assert 'npm install package@1.2.3' in result.stdout
