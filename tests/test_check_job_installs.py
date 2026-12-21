@@ -28,12 +28,17 @@ def test_unpinned_installs_in_secret_or_write_jobs_are_reported():
     result = run_checker(FIXTURES / 'fail.yml')
     assert result.returncode == 1
     assert 'secret-job' in result.stdout
+    assert 'id-token-job' in result.stdout
     assert 'write-job' in result.stdout
+    assert 'pip install pytest==8.3.5' in result.stdout
     assert 'pip install pytest' in result.stdout
     assert 'apt-get install' in result.stdout
     assert 'npm install package' in result.stdout
+    assert 'npm install package@1.2.3' in result.stdout
     assert 'go install example.com/tool' in result.stdout
+    assert 'go install example.com/tool@v1.2.3' in result.stdout
     assert 'cargo install tool' in result.stdout
+    assert 'cargo install tool --version 1.2.3' in result.stdout
 
 
 def test_report_only_reports_findings_without_failing():

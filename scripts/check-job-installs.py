@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report unpinned package installs in GitHub Actions jobs with elevated access."""
+"""Report unverified package installs in GitHub Actions jobs with elevated access."""
 import argparse
 import re
 import shlex
@@ -60,10 +60,13 @@ def _exact_npm_package(package):
     return '@' in package and bool(EXACT_VERSION.fullmatch(version))
 
 
-def _safe_install(match, command):
+def _safe_install(match, command, privileged=False):
     remainder = command[match.end():]
     args = _arguments(remainder)
     kind = match.group().strip()
+
+    if privileged:
+        return kind == 'npm ci' or ('pip' in kind and '--require-hashes' in args)
 
     if kind == 'npm ci':
         return True
@@ -136,9 +139,9 @@ def check_workflow(path):
             if not isinstance(run, str):
                 continue
             for match, command in install_commands(run):
-                if not _safe_install(match, command):
+                if not _safe_install(match, command, privileged=protected):
                     findings.append(
-                        f'{path.name}: job {job_name}: unpinned install: {command}'
+                        f'{path.name}: job {job_name}: install without required verification: {command}'
                     )
     return findings
 
