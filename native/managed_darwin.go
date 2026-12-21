@@ -27,6 +27,6 @@ func isManagedDrive(drivePath string) (bool, string) {
 	}
 	defer cleanup()
 
-	err = runRemote(client, tackleboxCloneAndBuild+"sudo ./tacklebox status /dev/vdc\n", onLine)
+	err = runRemote(client, tackleboxCloneAndBuild()+"sudo ./tacklebox status /dev/vdc\n", onLine)
 	return err == nil, output.String()
 }

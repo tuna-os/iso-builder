@@ -23,7 +23,7 @@ func isManagedDrive(drivePath string) (bool, string) {
 		return false, ""
 	}
 
-	script := wslTackleboxCloneAndBuild + "sudo ./tacklebox status " + guestDevice + "\n"
+	script := wslTackleboxCloneAndBuild() + "sudo ./tacklebox status " + guestDevice + "\n"
 	err = runWSLScript(script, onLine)
 	return err == nil, output
 }
