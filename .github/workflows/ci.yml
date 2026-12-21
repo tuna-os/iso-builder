@@ -326,6 +326,7 @@ jobs:
     needs: native-linux
     if: ${{ !cancelled() && needs.native-linux.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       id-token: write # Codecov OIDC upload
