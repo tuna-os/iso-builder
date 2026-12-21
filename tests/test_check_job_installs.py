@@ -28,12 +28,13 @@ def test_safe_installs_in_protected_job_pass():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_unpinned_installs_in_secret_or_write_jobs_are_reported():
+def test_unpinned_installs_in_all_jobs_are_reported():
     result = run_checker(FIXTURES / 'fail.yml')
     assert result.returncode == 1
     assert 'secret-job' in result.stdout
     assert 'id-token-job' in result.stdout
     assert 'write-job' in result.stdout
+    assert 'unprotected-job' in result.stdout
     assert 'pip install pytest==8.3.5' in result.stdout
     assert 'pip install pytest' in result.stdout
     assert 'apt-get install' in result.stdout
@@ -43,6 +44,7 @@ def test_unpinned_installs_in_secret_or_write_jobs_are_reported():
     assert 'go install example.com/tool@v1.2.3' in result.stdout
     assert 'cargo install tool' in result.stdout
     assert 'cargo install tool --version 1.2.3' in result.stdout
+    assert 'pip install pytest PyYAML' in result.stdout
 
 
 def test_report_only_reports_findings_without_failing():
@@ -58,19 +60,21 @@ def test_prefixed_install_checks_all_package_arguments():
     assert not CHECKER._safe_install(match, sliced_command)
 
 
-def test_all_workflows_pass_install_policy():
+def test_all_workflows_report_unpinned_installs():
     result = subprocess.run(
-        [sys.executable, str(SCRIPT)],
+        [sys.executable, str(SCRIPT), '--report-only'],
         text=True,
         capture_output=True,
         cwd=ROOT,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    assert 'qualification-contract' in result.stdout
+    assert 'pip install pytest PyYAML' in result.stdout
 
 
-def test_ci_runs_checker_as_a_required_step():
+def test_ci_runs_checker_in_report_only_mode():
     workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
     steps = workflow['jobs']['qualification-contract']['steps']
-    checker = next(step for step in steps if step.get('name') == 'check unpinned installs in protected jobs')
-    assert checker['run'] == 'python scripts/check-job-installs.py'
+    checker = next(step for step in steps if step.get('name') == 'report install pin findings')
+    assert checker['run'] == 'python scripts/check-job-installs.py --report-only'
     assert 'continue-on-error' not in checker

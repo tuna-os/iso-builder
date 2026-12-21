@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report unverified package installs in GitHub Actions jobs with elevated access."""
+"""Report package installs without hashes or exact versions in GitHub Actions jobs."""
 import argparse
 import re
 import shlex
@@ -132,8 +132,6 @@ def check_workflow(path):
         protected = has_secret(document.get('env')) or has_secret(job) or has_write_permission(
             job.get('permissions', workflow_permissions)
         )
-        if not protected:
-            continue
         for step in job.get('steps') or []:
             run = step.get('run')
             if not isinstance(run, str):
@@ -162,7 +160,7 @@ def main(argv=None):
     if findings:
         print('\n'.join(f'FLAG: {finding}' for finding in findings))
     else:
-        print(f'No unpinned installs found in protected jobs across {len(paths)} workflow(s).')
+        print(f'No unpinned installs found across {len(paths)} workflow(s).')
     return 0 if args.report_only or not findings else 1
 
 
