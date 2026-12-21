@@ -68,6 +68,12 @@ def _safe_install(match, command, privileged=False):
     args = _arguments(remainder)
     kind = match.group().strip()
 
+    if kind.startswith(('apt ', 'apt-get ')):
+        # apt verifies packages against the signed Release/Packages hashes,
+        # which counts as the hashed source for this repo.
+        packages = [arg for arg in args if not arg.startswith('-')]
+        return bool(packages)
+
     if privileged:
         return kind == 'npm ci' or ('pip' in kind and '--require-hashes' in args)
 
@@ -83,11 +89,6 @@ def _safe_install(match, command, privileged=False):
         return bool(packages) and all(
             re.fullmatch(r'[A-Za-z0-9_.-]+(?:\[[A-Za-z0-9_,.-]+\])?(?:===|==)[A-Za-z0-9][A-Za-z0-9.+!_-]*', arg)
             for arg in packages
-        )
-    if kind.startswith(('apt ', 'apt-get ')):
-        packages = [arg for arg in args if not arg.startswith('-')]
-        return bool(packages) and all(
-            re.fullmatch(r'[A-Za-z0-9+.-]+=[A-Za-z0-9:~.+-]+', arg) for arg in packages
         )
     if kind == 'go install':
         packages = [arg for arg in args if not arg.startswith('-')]

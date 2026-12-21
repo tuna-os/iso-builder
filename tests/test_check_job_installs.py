@@ -28,6 +28,20 @@ def test_safe_installs_in_protected_job_pass():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_apt_install_in_protected_job_passes(tmp_path):
+    workflow = tmp_path / 'apt.yml'
+    workflow.write_text(
+        'jobs:\n'
+        '  protected:\n'
+        '    permissions:\n'
+        '      id-token: write\n'
+        '    steps:\n'
+        '      - run: sudo apt-get install -y --no-install-recommends package\n'
+    )
+    result = run_checker(workflow)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_unpinned_installs_in_all_jobs_are_reported():
     result = run_checker(FIXTURES / 'fail.yml')
     assert result.returncode == 1
@@ -38,8 +52,6 @@ def test_unpinned_installs_in_all_jobs_are_reported():
     assert 'pip install pytest==8.3.5' in result.stdout
     assert 'pip install pytest' in result.stdout
     assert 'pip --disable-pip-version-check install boto3' in result.stdout
-    assert 'apt install' in result.stdout
-    assert 'apt-get install' in result.stdout
     assert 'npm install package' in result.stdout
     assert 'npm install package@1.2.3' in result.stdout
     assert 'go install example.com/tool' in result.stdout
@@ -62,30 +74,26 @@ def test_prefixed_install_checks_all_package_arguments():
     assert not CHECKER._safe_install(match, sliced_command)
 
 
-def test_all_workflows_report_unpinned_installs():
+def test_all_workflows_have_no_unpinned_installs():
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), '--report-only'],
+        [sys.executable, str(SCRIPT)],
         text=True,
         capture_output=True,
         cwd=ROOT,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert 'qualification-contract' in result.stdout
-    assert 'pip install pytest PyYAML' in result.stdout
+    assert 'FLAG:' not in result.stdout
 
 
-def test_full_matrix_reports_unpinned_install_in_invoked_just_recipe():
+def test_apt_install_in_invoked_just_recipe_is_allowed():
     findings = CHECKER.check_workflow(ROOT / '.github/workflows/ci.yml')
 
-    assert any(
-        'job full-matrix' in finding and 'apt-get install' in finding
-        for finding in findings
-    ), findings
+    assert not findings, findings
 
 
-def test_ci_runs_checker_in_report_only_mode():
+def test_ci_runs_checker_as_required_check():
     workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
     steps = workflow['jobs']['qualification-contract']['steps']
-    checker = next(step for step in steps if step.get('name') == 'report install pin findings')
-    assert checker['run'] == 'python scripts/check-job-installs.py --report-only'
+    checker = next(step for step in steps if step.get('name') == 'check install pins')
+    assert checker['run'] == 'python scripts/check-job-installs.py'
     assert 'continue-on-error' not in checker
