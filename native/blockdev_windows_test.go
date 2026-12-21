@@ -116,6 +116,28 @@ func TestParseUsbipdBusID(t *testing.T) {
 	}
 }
 
+func FuzzParseUsbipdBusID(f *testing.F) {
+	listing := "BUSID  VID:PID    DEVICE                                                        STATE\n" +
+		"1-3    0951:1666  Kingston DataTraveler 3.0 USB Device                          Not shared\n" +
+		"2-1    046d:c52b  Logitech USB Receiver                                         Shared\n"
+	f.Add(listing, "0951:1666")
+	f.Add(listing, "ffff:ffff")
+	f.Add("", "")
+
+	f.Fuzz(func(t *testing.T, listing, vidPid string) {
+		busID, err := parseUsbipdBusID(listing, vidPid)
+		if err != nil {
+			if busID != "" {
+				t.Fatalf("parseUsbipdBusID returned bus ID %q with error %v", busID, err)
+			}
+			return
+		}
+		if busID == "" {
+			t.Fatal("parseUsbipdBusID returned an empty bus ID without an error")
+		}
+	})
+}
+
 func TestSelectWSLKernelAsset(t *testing.T) {
 	// Real shape of a WSL release's asset list as of this writing: an
 	// arm64 MSI, an x64 MSI, and an msixbundle covering both — the
