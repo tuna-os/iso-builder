@@ -116,7 +116,7 @@ def _safe_install(match, command, privileged=False):
         if _apt_authentication_disabled(args):
             return False
         packages = _apt_packages(args)
-        if not packages:
+        if not packages or any('/' in package for package in packages):
             return False
         # apt verifies packages against signed Release/Packages hashes, which
         # counts as the hashed source for all jobs. Do not pin apt versions:

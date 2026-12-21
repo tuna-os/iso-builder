@@ -42,6 +42,20 @@ def test_apt_install_in_protected_job_passes(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_apt_install_local_deb_in_protected_job_fails(tmp_path):
+    workflow = tmp_path / 'apt.yml'
+    workflow.write_text(
+        'jobs:\n'
+        '  protected:\n'
+        '    permissions:\n'
+        '      id-token: write\n'
+        '    steps:\n'
+        '      - run: sudo apt-get install -y ./untrusted.deb\n'
+    )
+    result = run_checker(workflow)
+    assert result.returncode == 1, result.stdout + result.stderr
+
+
 def test_apt_install_in_unprotected_job_passes(tmp_path):
     workflow = tmp_path / 'apt.yml'
     workflow.write_text(
