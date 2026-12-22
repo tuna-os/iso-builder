@@ -342,7 +342,7 @@ test.describe("iso builder", () => {
     await expect(page.locator("#stage")).toContainText(/ISO saved|download started/);
     await expect(page.locator("#postcard")).toBeVisible();
     // One next step, not four writers: balenaEtcher, then the brand's own guide.
-    await expect(page.locator("#postcard-next")).toContainText("USB stick of 16 GB or larger with balenaEtcher");
+    await expect(page.locator("#postcard-next")).toContainText("USB stick of 32 GB or larger with balenaEtcher");
     const docs = await page.locator(".site-header nav a", { hasText: "Docs" }).getAttribute("href");
     await expect(page.locator("#postcard-guide")).toHaveAttribute("href", docs);
     await expect(page.locator("#postcard")).not.toContainText(/Ventoy|Rufus|sudo dd/);
