@@ -85,8 +85,15 @@ proves more, but not the same thing for each cell:
   also proves a LUKS install and a reboot of the installed system.
 
 The `full-matrix-report` job joins all cells of a sweep into one dated table in
-its step summary, its log and the `full-matrix-report-*` artifact. A planned
-cell that left no result shows `no result`.
+its step summary, its log and the `full-matrix-report-*` artifact. It also runs
+after a cancelled sweep. A planned cell that left no result shows `no result`.
+
+The browser app refuses to build an edition that
+`app/public/catalog-snapshot.json` does not qualify. That cell is red, but the
+report shows its browser build as `gated`, not `fail`, unless the run was
+dispatched with `diagnostic_unqualified`. Two lists above the table separate the
+gated editions from those that failed although qualified. Start with the second
+list.
 
 **Diagnose each red cell as a new finding, and do not "fix" it by raising
 budgets.** The two engine bugs that once made this job mostly red (a layer

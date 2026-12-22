@@ -85,7 +85,8 @@ def gh(tmp_path):
             log.write_text('')
             full = {**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'GH_FAKE_STATE': str(state_file),
                     'GH_FAKE_LOG': str(log), 'GITHUB_REPOSITORY': REPO, 'GITHUB_RUN_ID': '1'}
-            for key in ('DRY_RUN', 'STALE_QUEUED_HOURS', 'STALE_RUNNING_HOURS', 'KEEP_RUN_DAYS',
+            for key in ('DRY_RUN', 'STALE_QUEUED_HOURS', 'STALE_RUNNING_HOURS',
+                        'STALE_DISPATCH_HOURS', 'KEEP_RUN_DAYS',
                         'REAP_PROTECTED_BRANCHES', 'REAP_KEEP_ARTIFACT_PREFIXES', 'REPO'):
                 full.pop(key, None)
             full.update({k: str(v) for k, v in env.items()})
@@ -127,6 +128,21 @@ def test_running_runs_get_a_longer_bound_than_queued_ones(gh):
     assert h.cancelled() == {thirteen_hours['id']}
     h = gh.reap([eight_hours, thirteen_hours, newest_guard()], STALE_RUNNING_HOURS=7)
     assert h.cancelled() == {eight_hours['id'], thirteen_hours['id']}
+
+
+@pytest.mark.parametrize('status', ['queued', 'in_progress'])
+def test_dispatch_runs_get_their_own_longer_bound(gh, status):
+    """A full-matrix sweep has 79 cells and runs three at a time."""
+    sweep = run(status, event='workflow_dispatch', hours=13)
+    stuck_sweep = run(status, event='workflow_dispatch', hours=37)
+    pull_request = run(status, hours=13)
+    runs = [sweep, stuck_sweep, pull_request, newest_guard()]
+    assert gh.reap(runs).cancelled() == {stuck_sweep['id'], pull_request['id']}
+    # The bounds for other events do not apply to a dispatch run, and the reverse.
+    assert gh.reap(runs, STALE_QUEUED_HOURS=1, STALE_RUNNING_HOURS=1).cancelled() == {
+        stuck_sweep['id'], pull_request['id']}
+    assert gh.reap(runs, STALE_DISPATCH_HOURS=12).cancelled() == {r['id'] for r in runs[:3]}
+    assert gh.reap(runs, STALE_DISPATCH_HOURS=48).cancelled() == {pull_request['id']}
 
 
 def test_waiting_and_pending_count_as_queued(gh):

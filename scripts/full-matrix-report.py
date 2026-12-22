@@ -7,6 +7,10 @@ A planned cell without a readable result stays in the table as `no result`.
 
 Only the LUKS reference cells install with encryption and reboot. The other
 cells boot the live medium, so that column reads `not measured` for them.
+
+With `--catalog`, the report adds each edition's qualification in the catalog
+snapshot. The browser app refuses to build an edition the catalog does not
+qualify, so such a failed build reads `gated`, not `fail`.
 Run with `python3 -I`; standard library only.
 """
 import argparse
@@ -21,6 +25,7 @@ OUTCOMES = {'success': 'pass', 'failure': 'fail', 'cancelled': 'cancelled', 'ski
 COLUMNS = (('browser_build', 'Browser build'), ('live_boot', 'Live boot'),
            ('walkthrough', 'Installer walkthrough (advisory)'),
            ('encrypted_install_reboot', 'Encrypted install and reboot'))
+CATALOG_COLUMN = ('catalog_qualification', 'Catalog qualification')
 
 
 def now():
@@ -94,9 +99,31 @@ def columns(edition, result):
     return [build, guest, walk, 'not measured']
 
 
+def load_catalog(path):
+    """Qualification record per targetKey (`<ref>:<platform>`)."""
+    return {target['targetKey']: target['qualification'] for target in json.loads(path.read_text())['targets']}
+
+
+def catalog_fields(qualification):
+    """The catalog's own, older evidence; None means that the catalog does not list the edition."""
+    status, reason, date = ((qualification or {}).get(key) for key in ('status', 'reason', 'qualifiedAt'))
+    if qualification is None:
+        text = 'not in catalog'
+    else:
+        text = f"{status} ({(date or 'no date')[:10] if status == 'qualified' else reason})"
+    return {'catalog_qualification': text, 'catalog_status': status, 'catalog_reason': reason,
+            'catalog_qualified_at': date}
+
+
+def section(title, items):
+    return ['', f'## {title}', '', *(f'- {item}' for item in items or ['none'])]
+
+
 def report(args):
     plan = json.loads(args.plan.read_text())
     cells = load_cells(args.cells)
+    catalog = None if args.catalog is None else load_catalog(args.catalog)
+    shown = COLUMNS if catalog is None else (*COLUMNS, CATALOG_COLUMN)
     date = now()
     editions = []
     for edition in plan:
@@ -105,11 +132,18 @@ def report(args):
         editions.append({'slug': edition['slug'], 'ref': edition['ref'], 'base': edition.get('base'),
                          'qualify': edition.get('qualify') is True,
                          **{key: value for (key, _), value in zip(COLUMNS, values)}, 'result': result})
+        if catalog is not None:
+            fields = catalog_fields(catalog.get(f"{edition['ref']}:{edition['platform']}"))
+            editions[-1].update(fields)
+            # A diagnostic dispatch overrides the gate, so its failures are real ones.
+            if (values[0] == 'fail' and fields['catalog_status'] not in (None, 'qualified')
+                    and args.diagnostic_unqualified != 'true'):
+                editions[-1]['browser_build'] = 'gated'
     lines = ['# Full-matrix result', '', f'- Date (UTC): {date}', f'- Run: {args.run_id}', f'- Commit: {args.sha}',
              f'- Planned editions: {len(editions)}']
     totals = {}
-    for key, title in COLUMNS:
-        # The walkthrough detail in parentheses is not part of the verdict.
+    for key, title in shown:
+        # The detail in parentheses is not part of the verdict.
         count = Counter(e[key].split(' (')[0] for e in editions)
         totals[key] = dict(count)
         lines.append(f"- {title}: " + ', '.join(f'{n} {verdict}' for verdict, n in sorted(
@@ -119,13 +153,28 @@ def report(args):
              and e['result']['browser_build'] == e['result']['verify_guest'] == 'success']
     if other:
         lines.append('- Failed in another step: ' + ', '.join(f'`{slug}`' for slug in other))
+    merged = {}
+    if catalog is not None:
+        gated = [e for e in editions if e['browser_build'] == 'gated']
+        new = [e for e in editions if e['catalog_status'] in (None, 'qualified')
+               and e['result'] and e['result']['job_status'] != 'success']
+        merged = {'gated': [e['slug'] for e in gated], 'failed_although_qualified': [e['slug'] for e in new]}
+        lines += section('Gated by the catalog (expected, needs a qualification receipt)',
+                         [f"`{e['slug']}`: {e['catalog_reason']}" for e in gated])
+        lines += section('Failed although qualified (new findings)',
+                         [f"`{e['slug']}`: job {e['result']['job_status'] or 'status unknown'}" for e in new])
+        lines += ['', '## Results', '',
+                  '`gated`: the browser app refused the build because the catalog does not qualify the edition. '
+                  '`Catalog qualification` is separate, older evidence with its own date; this sweep did not produce '
+                  'it. The second list also covers the reference editions, which are not in the catalog, and '
+                  '`job cancelled` there means that the cell was stopped, not that it failed.']
     lines += ['', '`Live boot` is the outcome of the whole guest step, so a failure can also be a setup error or a '
               'timeout. `not measured`: this sweep does not test an encrypted install for that edition.', '',
-              '| Edition | ' + ' | '.join(title for _, title in COLUMNS) + ' |', '|---' * (len(COLUMNS) + 1) + '|']
-    lines += [f"| `{e['ref']}` | " + ' | '.join(e[key] for key, _ in COLUMNS) + ' |' for e in editions]
+              '| Edition | ' + ' | '.join(title for _, title in shown) + ' |', '|---' * (len(shown) + 1) + '|']
+    lines += [f"| `{e['ref']}` | " + ' | '.join(e[key] for key, _ in shown) + ' |' for e in editions]
     write(args.markdown, '\n'.join(lines) + '\n')
     write(args.json, json.dumps({'date_utc': date, 'run_id': args.run_id, 'sha': args.sha, 'totals': totals,
-                                 'editions': editions}, indent=2) + '\n')
+                                 **merged, 'editions': editions}, indent=2) + '\n')
 
 
 def main():
@@ -146,6 +195,8 @@ def main():
         p.add_argument(f'--{name}', required=True, type=Path)
     for name in ('run-id', 'sha'):
         p.add_argument(f'--{name}', required=True)
+    p.add_argument('--catalog', type=Path, help='catalog snapshot, to tell gated editions from failed ones')
+    p.add_argument('--diagnostic-unqualified', default='', help='"true" if the run overrode the catalog gate')
     p.set_defaults(func=report)
     args = parser.parse_args()
     args.func(args)

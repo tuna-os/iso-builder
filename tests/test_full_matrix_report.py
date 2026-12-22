@@ -39,13 +39,13 @@ def write_cell(tmp, slug, *, qualify=True, build='success', guest='success', job
     return json.loads(out.read_text())
 
 
-def report(tmp, *planned):
+def report(tmp, *planned, extra=()):
     """Run `report` for (slug, qualify) pairs; return the Markdown, its rows by edition, and the merged JSON."""
     plan = tmp / 'plan.json'
-    plan.write_text(json.dumps([{'slug': s, 'ref': s.replace('-', ':'), 'base': 'Base', 'qualify': q}
-                                for s, q in planned]))
+    plan.write_text(json.dumps([{'slug': s, 'ref': s.replace('-', ':'), 'base': 'Base', 'qualify': q,
+                                 'platform': 'linux/amd64'} for s, q in planned]))
     r = run('report', '--plan', plan, '--cells', tmp / 'cells', '--run-id', '77', '--sha', SHA,
-            '--markdown', tmp / 'out/report.md', '--json', tmp / 'out/report.json')
+            '--markdown', tmp / 'out/report.md', '--json', tmp / 'out/report.json', *extra)
     assert r.returncode == 0, r.stderr
     text = (tmp / 'out/report.md').read_text()
     rows = {}
@@ -135,6 +135,105 @@ def test_unreadable_walkthrough_summary_does_not_lose_the_cell(tmp_path):
     assert write_cell(tmp_path, 'a-gnome', walkthrough='{')['walkthrough']['outcome'] == 'unreadable'
 
 
+# --- catalog qualification ----------------------------------------------------
+
+GATED = 'Gated by the catalog (expected, needs a qualification receipt)'
+NEW = 'Failed although qualified (new findings)'
+
+
+def catalog_report(tmp, *planned, extra=()):
+    """`report` with a catalog that qualifies a:gnome and c:niri, and does not qualify b:kde."""
+    def target(ref, status, reason=None, date=None, platform='linux/amd64'):
+        return {'targetKey': f'{ref}:{platform}',
+                'qualification': {'status': status, 'reason': reason, 'qualifiedAt': date}}
+    path = tmp / 'catalog.json'
+    path.write_text(json.dumps({'targets': [
+        target('a:gnome', 'qualified', date='2026-11-16T04:16:14Z'),
+        target('c:niri', 'qualified', date='2026-11-17T04:16:14Z'),
+        target('b:kde', 'unqualified', 'no-qualification-receipt'),
+        # Another platform of the same edition must not be picked up.
+        target('b:kde', 'qualified', date='2026-11-18T04:16:14Z', platform='linux/arm64')]}))
+    return report(tmp, *planned, extra=('--catalog', path, *extra))
+
+
+def listed(text, title):
+    """The items of one list above the table."""
+    head = text[:text.index('| Edition')]
+    assert f'## {title}' in head
+    section = head.split(f'## {title}')[1].split('\n## ')[0]
+    return [line[2:] for line in section.splitlines() if line.startswith('- ')]
+
+
+def test_gated_editions_are_separated_from_failed_although_qualified(tmp_path):
+    for slug in ('a-gnome', 'b-kde'):
+        write_cell(tmp_path, slug, build='failure', guest='skipped', job='failure')
+    write_cell(tmp_path, 'c-niri')
+    text, rows, merged = catalog_report(tmp_path, ('a-gnome', True), ('b-kde', True), ('c-niri', True))
+    assert rows['a:gnome'] == ['fail', 'not run', 'not run', 'not measured', 'qualified (2026-11-16)']
+    assert rows['b:kde'] == ['gated', 'not run', 'not run', 'not measured', 'unqualified (no-qualification-receipt)']
+    assert rows['c:niri'][0] == 'pass'
+    assert listed(text, GATED) == ['`b-kde`: no-qualification-receipt']
+    assert listed(text, NEW) == ['`a-gnome`: job failure']
+    assert merged['gated'] == ['b-kde'] and merged['failed_although_qualified'] == ['a-gnome']
+    assert merged['totals']['browser_build'] == {'fail': 1, 'gated': 1, 'pass': 1}
+    b = merged['editions'][1]
+    assert b['browser_build'] == 'gated' and b['result']['browser_build'] == 'failure', 'the raw outcome stays'
+    assert (b['catalog_status'], b['catalog_reason'], b['catalog_qualified_at']) == (
+        'unqualified', 'no-qualification-receipt', None)
+    assert merged['editions'][0]['catalog_qualified_at'] == '2026-11-16T04:16:14Z'
+
+
+def test_only_a_failed_build_is_gated(tmp_path):
+    write_cell(tmp_path, 'b-kde', build='cancelled', guest='skipped', job='cancelled')
+    text, rows, _ = catalog_report(tmp_path, ('b-kde', True))
+    assert rows['b:kde'][0] == 'cancelled'
+    assert listed(text, GATED) == listed(text, NEW) == ['none']
+
+
+def test_qualified_cell_red_in_any_step_is_a_new_finding(tmp_path):
+    write_cell(tmp_path, 'a-gnome', guest='failure', job='failure')
+    write_cell(tmp_path, 'c-niri', build='cancelled', guest='skipped', job='cancelled')
+    text, _, _ = catalog_report(tmp_path, ('a-gnome', True), ('c-niri', True))
+    # The job status tells a real failure from a cell that the sweep's cancellation stopped.
+    assert listed(text, NEW) == ['`a-gnome`: job failure', '`c-niri`: job cancelled']
+
+
+def test_diagnostic_dispatch_reports_an_unqualified_failure_as_fail(tmp_path):
+    write_cell(tmp_path, 'b-kde', build='failure', guest='skipped', job='failure')
+    text, rows, _ = catalog_report(tmp_path, ('b-kde', True), extra=('--diagnostic-unqualified', 'true'))
+    assert rows['b:kde'][0] == 'fail' and listed(text, GATED) == ['none']
+    for value in ('false', ''):
+        _, rows, _ = catalog_report(tmp_path, ('b-kde', True), extra=('--diagnostic-unqualified', value))
+        assert rows['b:kde'][0] == 'gated'
+
+
+def test_edition_outside_the_catalog_is_never_gated(tmp_path):
+    write_cell(tmp_path, 'ref-stable', qualify=False, build='failure', guest='skipped', job='failure')
+    text, rows, merged = catalog_report(tmp_path, ('ref-stable', False))
+    assert rows['ref:stable'] == ['fail', 'not run', 'not run', 'not run', 'not in catalog']
+    assert listed(text, GATED) == ['none'] and listed(text, NEW) == ['`ref-stable`: job failure']
+    assert merged['editions'][0]['catalog_status'] is None
+
+
+def test_cancelled_sweep_without_any_cell_result_lists_every_edition(tmp_path):
+    text, rows, _ = catalog_report(tmp_path, ('a-gnome', True), ('b-kde', True), ('ref-stable', False))
+    assert rows['a:gnome'] == ['no result'] * 3 + ['not measured', 'qualified (2026-11-16)']
+    assert rows['b:kde'] == ['no result'] * 3 + ['not measured', 'unqualified (no-qualification-receipt)']
+    assert rows['ref:stable'] == ['no result'] * 4 + ['not in catalog']
+    assert listed(text, GATED) == listed(text, NEW) == ['none']
+
+
+def test_real_plan_and_catalog_agree(tmp_path):
+    """Every TunaOS cell of the committed plan has a catalog entry; only the reference cells do not."""
+    r = run('report', '--plan', ROOT / 'e2e/editions.json', '--catalog', ROOT / 'app/public/catalog-snapshot.json',
+            '--cells', tmp_path / 'none', '--run-id', '77', '--sha', SHA,
+            '--markdown', tmp_path / 'r.md', '--json', tmp_path / 'r.json')
+    assert r.returncode == 0, r.stderr
+    editions = json.loads((tmp_path / 'r.json').read_text())['editions']
+    assert {e['slug'] for e in editions if e['catalog_qualification'] == 'not in catalog'} == {
+        e['slug'] for e in editions if not e['qualify']}
+
+
 # --- workflow wiring ----------------------------------------------------------
 
 def index(name):
@@ -161,9 +260,10 @@ def test_report_job_is_read_only_and_runs_after_red_cells():
     assert job['needs'] == ['full-plan', 'full-matrix']
     assert job['permissions'] == {'contents': 'read'}
     condition = job['if']
-    for part in ('!cancelled()', "github.event_name == 'workflow_dispatch'", "inputs.run_full == 'true'",
+    for part in ('always()', "github.event_name == 'workflow_dispatch'", "inputs.run_full == 'true'",
                  "strict_roundtrip_test != 'true'", "inputs.pair != 'true'", "needs.full-plan.result == 'success'"):
         assert part in condition, part
+    assert 'cancelled()' not in condition, 'a cancelled sweep still needs its table'
     assert 'needs.full-matrix' not in condition, 'failed cells must not suppress the table'
     text = yaml.safe_dump(job)
     assert 'secrets.' not in text and 'github.token' not in text
@@ -173,6 +273,12 @@ def test_report_job_is_read_only_and_runs_after_red_cells():
     assert upload_name.startswith(download['with']['pattern'].rstrip('*'))
     script = next(s['run'] for s in job['steps'] if 'full-matrix-report.py' in s.get('run', ''))
     assert 'GITHUB_STEP_SUMMARY' in script
+    assert '--catalog app/public/catalog-snapshot.json' in script
+    assert '--diagnostic-unqualified "$DIAGNOSTIC_UNQUALIFIED"' in script
+    env = next(s['env'] for s in job['steps'] if 'full-matrix-report.py' in s.get('run', ''))
+    assert env['DIAGNOSTIC_UNQUALIFIED'] == '${{ github.event.inputs.diagnostic_unqualified }}'
+    # A failed download must not cost the table either.
+    assert all(s['if'] == 'always()' for s in job['steps'][-2:])
     assert 'upload-artifact' in job['steps'][-1]['uses']
 
 
