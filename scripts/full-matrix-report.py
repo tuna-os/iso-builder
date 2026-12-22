@@ -25,6 +25,7 @@ OUTCOMES = {'success': 'pass', 'failure': 'fail', 'cancelled': 'cancelled', 'ski
 COLUMNS = (('browser_build', 'Browser build'), ('live_boot', 'Live boot'),
            ('walkthrough', 'Installer walkthrough (advisory)'),
            ('encrypted_install_reboot', 'Encrypted install and reboot'))
+NO_REASON = 'no reason given'
 CATALOG_COLUMN = ('catalog_qualification', 'Catalog qualification')
 
 
@@ -110,7 +111,7 @@ def catalog_fields(qualification):
     if qualification is None:
         text = 'not in catalog'
     else:
-        text = f"{status} ({(date or 'no date')[:10] if status == 'qualified' else reason})"
+        text = f"{status} ({(date or 'no date')[:10] if status == 'qualified' else reason or NO_REASON})"
     return {'catalog_qualification': text, 'catalog_status': status, 'catalog_reason': reason,
             'catalog_qualified_at': date}
 
@@ -156,17 +157,22 @@ def report(args):
     merged = {}
     if catalog is not None:
         gated = [e for e in editions if e['browser_build'] == 'gated']
-        new = [e for e in editions if e['catalog_status'] in (None, 'qualified')
+        # Every other red cell, so that none is missing from both lists.
+        new = [e for e in editions if e['browser_build'] != 'gated'
                and e['result'] and e['result']['job_status'] != 'success']
         merged = {'gated': [e['slug'] for e in gated], 'failed_although_qualified': [e['slug'] for e in new]}
         lines += section('Gated by the catalog (expected, needs a qualification receipt)',
-                         [f"`{e['slug']}`: {e['catalog_reason']}" for e in gated])
+                         [f"`{e['slug']}`: {e['catalog_reason'] or NO_REASON}" for e in gated])
         lines += section('Failed although qualified (new findings)',
-                         [f"`{e['slug']}`: job {e['result']['job_status'] or 'status unknown'}" for e in new])
+                         [f"`{e['slug']}`: job {e['result']['job_status'] or 'status unknown'}"
+                          + ('' if e['catalog_status'] in (None, 'qualified') else f", {e['catalog_qualification']}")
+                          for e in new])
         lines += ['', '## Results', '',
-                  '`gated`: the browser app refused the build because the catalog does not qualify the edition. '
-                  '`Catalog qualification` is separate, older evidence with its own date; this sweep did not produce '
-                  'it. The second list also covers the reference editions, which are not in the catalog, and '
+                  '`gated`: the browser build failed and the catalog does not qualify the edition, so the app is '
+                  'expected to refuse it. `Catalog qualification` is separate, older evidence with its own date; this '
+                  'sweep did not produce it. The second list also covers the reference editions, which are not in the '
+                  'catalog, and any other red cell that is not `gated`, for example in a diagnostic run, which '
+                  'overrides the gate. The entry of an edition that is not qualified names its catalog status. '
                   '`job cancelled` there means that the cell was stopped, not that it failed.']
     lines += ['', '`Live boot` is the outcome of the whole guest step, so a failure can also be a setup error or a '
               'timeout. `not measured`: this sweep does not test an encrypted install for that edition.', '',

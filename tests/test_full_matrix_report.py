@@ -142,7 +142,7 @@ NEW = 'Failed although qualified (new findings)'
 
 
 def catalog_report(tmp, *planned, extra=()):
-    """`report` with a catalog that qualifies a:gnome and c:niri, and does not qualify b:kde."""
+    """`report` with a catalog that qualifies a:gnome and c:niri, and does not qualify b:kde and d:xfce."""
     def target(ref, status, reason=None, date=None, platform='linux/amd64'):
         return {'targetKey': f'{ref}:{platform}',
                 'qualification': {'status': status, 'reason': reason, 'qualifiedAt': date}}
@@ -151,6 +151,7 @@ def catalog_report(tmp, *planned, extra=()):
         target('a:gnome', 'qualified', date='2026-11-16T04:16:14Z'),
         target('c:niri', 'qualified', date='2026-11-17T04:16:14Z'),
         target('b:kde', 'unqualified', 'no-qualification-receipt'),
+        target('d:xfce', 'unqualified'),
         # Another platform of the same edition must not be picked up.
         target('b:kde', 'qualified', date='2026-11-18T04:16:14Z', platform='linux/arm64')]}))
     return report(tmp, *planned, extra=('--catalog', path, *extra))
@@ -187,7 +188,33 @@ def test_only_a_failed_build_is_gated(tmp_path):
     write_cell(tmp_path, 'b-kde', build='cancelled', guest='skipped', job='cancelled')
     text, rows, _ = catalog_report(tmp_path, ('b-kde', True))
     assert rows['b:kde'][0] == 'cancelled'
-    assert listed(text, GATED) == listed(text, NEW) == ['none']
+    assert listed(text, GATED) == ['none']
+    assert listed(text, NEW) == ['`b-kde`: job cancelled, unqualified (no-qualification-receipt)']
+
+
+@pytest.mark.parametrize('diagnostic', ['true', 'false'])
+@pytest.mark.parametrize('build, guest, job', [
+    ('failure', 'skipped', 'failure'), ('success', 'failure', 'failure'), ('success', 'success', 'failure'),
+    ('', '', 'failure'), ('cancelled', 'skipped', 'cancelled'), ('success', 'success', 'success')])
+def test_every_red_cell_is_in_exactly_one_list(tmp_path, diagnostic, build, guest, job):
+    planned = (('a-gnome', True), ('b-kde', True), ('ref-stable', False))
+    for slug, qualify in planned:
+        write_cell(tmp_path, slug, qualify=qualify, build=build, guest=guest, job=job)
+    _, _, merged = catalog_report(tmp_path, *planned, extra=('--diagnostic-unqualified', diagnostic))
+    red = [] if job == 'success' else [slug for slug, _ in planned]
+    assert sorted(merged['gated'] + merged['failed_although_qualified']) == red
+    assert merged['gated'] == (['b-kde'] if build == 'failure' and diagnostic == 'false' else [])
+
+
+def test_unqualified_target_without_a_reason_says_so(tmp_path):
+    write_cell(tmp_path, 'd-xfce', build='failure', guest='skipped', job='failure')
+    text, rows, merged = catalog_report(tmp_path, ('d-xfce', True))
+    assert rows['d:xfce'][-1] == 'unqualified (no reason given)'
+    assert listed(text, GATED) == ['`d-xfce`: no reason given']
+    assert merged['editions'][0]['catalog_reason'] is None, 'the JSON keeps the raw value'
+    text, _, _ = catalog_report(tmp_path, ('d-xfce', True), extra=('--diagnostic-unqualified', 'true'))
+    assert listed(text, NEW) == ['`d-xfce`: job failure, unqualified (no reason given)']
+    assert 'None' not in text
 
 
 def test_qualified_cell_red_in_any_step_is_a_new_finding(tmp_path):
@@ -200,8 +227,10 @@ def test_qualified_cell_red_in_any_step_is_a_new_finding(tmp_path):
 
 def test_diagnostic_dispatch_reports_an_unqualified_failure_as_fail(tmp_path):
     write_cell(tmp_path, 'b-kde', build='failure', guest='skipped', job='failure')
-    text, rows, _ = catalog_report(tmp_path, ('b-kde', True), extra=('--diagnostic-unqualified', 'true'))
+    text, rows, merged = catalog_report(tmp_path, ('b-kde', True), extra=('--diagnostic-unqualified', 'true'))
     assert rows['b:kde'][0] == 'fail' and listed(text, GATED) == ['none']
+    assert listed(text, NEW) == ['`b-kde`: job failure, unqualified (no-qualification-receipt)']
+    assert merged['failed_although_qualified'] == ['b-kde']
     for value in ('false', ''):
         _, rows, _ = catalog_report(tmp_path, ('b-kde', True), extra=('--diagnostic-unqualified', value))
         assert rows['b:kde'][0] == 'gated'

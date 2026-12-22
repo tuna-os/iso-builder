@@ -92,8 +92,9 @@ The browser app refuses to build an edition that
 `app/public/catalog-snapshot.json` does not qualify. That cell is red, but the
 report shows its browser build as `gated`, not `fail`, unless the run was
 dispatched with `diagnostic_unqualified`. Two lists above the table separate the
-gated editions from those that failed although qualified. Start with the second
-list.
+gated editions from those that failed although qualified. The second list also
+takes every other red cell, for example an unqualified edition that fails in a
+diagnostic run; its entry names the catalog status. Start with the second list.
 
 **Diagnose each red cell as a new finding, and do not "fix" it by raising
 budgets.** The two engine bugs that once made this job mostly red (a layer
