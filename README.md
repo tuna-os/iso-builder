@@ -1,6 +1,6 @@
 # TunaOS ISO Builder
 
-> **Development moved to [tuna-os/media-writer](https://github.com/tuna-os/media-writer)**
+> **Development moved to [tuna-os/escape-hatch](https://github.com/tuna-os/escape-hatch)**
 > (`iso-builder/`). This repository keeps its history.
 
 Build a bootable **live ISO** from any bootable container image — **entirely in your browser**. No server, no upload: CI uses the same engine ([tacklebox](https://github.com/tuna-os/tacklebox)). We compile it to WebAssembly, and it runs client-side.
@@ -32,7 +32,7 @@ For step-by-step browser instructions and current limits, see the [browser quick
 
 **Customize apps and settings** (or `?customize=1`) opens the full builder. It offers any image and platform, Flatpaks, system packages ([remora](https://github.com/tuna-os/remora)), custom repos and a custom registry relay. It also has the build-on-your-computer fallback.
 
-**TunaOS Media Writer** is the native app for macOS, Windows and Linux; it lives in [tuna-os/media-writer](https://github.com/tuna-os/media-writer). Besides moving a computer to TunaOS, it writes the installer image to a USB stick with the same tacklebox engine. Downloads: the latest [`media-writer-v*` release](https://github.com/tuna-os/media-writer/releases); `downloads.json` links them from iso.tunaos.org at deploy time.
+**[Escape Hatch](https://github.com/tuna-os/escape-hatch)** (formerly TunaOS Media Writer) is the native app for macOS, Windows and Linux. Besides moving a computer to TunaOS, it writes the installer image to a USB stick with the same tacklebox engine. Downloads: the [latest release](https://github.com/tuna-os/escape-hatch/releases/latest); `downloads.json` links them from iso.tunaos.org at deploy time.
 
 ---
 
