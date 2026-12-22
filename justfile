@@ -29,7 +29,8 @@ ci-cleanup:
     python3 scripts/ci-cleanup.py
 
 # Cancel stuck runs and delete old runs/expired artifacts through `gh api`.
-# Env: STALE_QUEUED_HOURS (6), STALE_RUNNING_HOURS (12), KEEP_RUN_DAYS (14),
+# Env: STALE_QUEUED_HOURS (6), STALE_RUNNING_HOURS (12), STALE_DISPATCH_HOURS
+# (36, workflow_dispatch runs in both states), KEEP_RUN_DAYS (14),
 # DRY_RUN=1 prints only. Needs GH_TOKEN with actions: write and
 # GITHUB_REPOSITORY (or REPO). Never touches the newest run per
 # workflow+branch, its own run, or young default-branch pushes.

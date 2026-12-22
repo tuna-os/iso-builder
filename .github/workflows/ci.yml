@@ -117,8 +117,8 @@ on:
 # github.ref and still groups correctly for every trigger type.
 #
 # Dispatch runs get their own group keyed on run_id, so they neither cancel
-# nor get cancelled. A full-matrix sweep is ~40 min of deliberate,
-# hand-triggered work across nine cells, and under a shared branch key a
+# nor get cancelled. A full-matrix sweep is long, deliberate, hand-triggered
+# work: 79 cells, three at a time. Under a shared branch key a
 # single push to the PR wipes it out — that is exactly what happened to
 # run 30510986807, where six cells died mid-pull as "The operation was
 # canceled" and the sweep taught us nothing about those bases.
@@ -1571,11 +1571,13 @@ jobs:
           fi
 
   # One dated table for the whole sweep (#126): every planned edition, also the
-  # ones whose cell failed or left no result. Read-only, and green once the
-  # table exists, because the cells themselves carry the red.
+  # ones whose cell failed or left no result. always(), because a cancelled
+  # sweep needs its table too. Read-only, and green once the table exists,
+  # because the cells themselves carry the red. Editions that the catalog does
+  # not qualify are refused by the app, so the table shows them as `gated`.
   full-matrix-report:
     needs: [full-plan, full-matrix]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.event.inputs.run_full == 'true' && github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true' && needs.full-plan.result == 'success' }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.run_full == 'true' && github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true' && needs.full-plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1592,18 +1594,23 @@ jobs:
           path: cell-results
 
       - name: write the result table
+        if: always()
         env:
           EDITIONS: ${{ needs.full-plan.outputs.editions }}
+          DIAGNOSTIC_UNQUALIFIED: ${{ github.event.inputs.diagnostic_unqualified }}
         run: |
           printf '%s' "$EDITIONS" > "$RUNNER_TEMP/plan.json"
           python3 -I scripts/full-matrix-report.py report \
             --plan "$RUNNER_TEMP/plan.json" --cells cell-results \
+            --catalog app/public/catalog-snapshot.json \
+            --diagnostic-unqualified "$DIAGNOSTIC_UNQUALIFIED" \
             --run-id "$GITHUB_RUN_ID" --sha "$GITHUB_SHA" \
             --markdown full-matrix-report/full-matrix-report.md \
             --json full-matrix-report/full-matrix-report.json
           tee -a "$GITHUB_STEP_SUMMARY" < full-matrix-report/full-matrix-report.md
 
       - name: upload the result table
+        if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: full-matrix-report-run${{ github.run_id }}-a${{ github.run_attempt }}

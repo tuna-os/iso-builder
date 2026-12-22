@@ -7,8 +7,9 @@ on dispatch). Three actions, all through the REST API:
   cancel   runs that are still queued/waiting for STALE_QUEUED_HOURS, or still
            in progress for STALE_RUNNING_HOURS. A queued run has no business
            outliving a day's runner pool; the in-progress bound is larger than
-           the 6 h hosted-job maximum plus a nine-cell full-matrix sweep, so a
-           legitimate run is never cancelled.
+           the 6 h hosted-job maximum. A workflow_dispatch run gets
+           STALE_DISPATCH_HOURS in both states instead: a full-matrix sweep
+           has 79 cells and runs three at a time, so it can need much longer.
   delete   completed runs created more than KEEP_RUN_DAYS ago.
   delete   artifacts that are already expired and were created more than
            KEEP_RUN_DAYS ago (their bytes are gone; this drops the record).
@@ -29,6 +30,7 @@ Environment:
   GH_TOKEN                   token with actions: write
   STALE_QUEUED_HOURS         default 6
   STALE_RUNNING_HOURS        default max(STALE_QUEUED_HOURS, 12)
+  STALE_DISPATCH_HOURS       default 36; workflow_dispatch runs, both states
   KEEP_RUN_DAYS              default 14
   REAP_PROTECTED_BRANCHES    extra comma-separated protected branches
   REAP_KEEP_ARTIFACT_PREFIXES  comma-separated, default `iso-`
@@ -86,6 +88,7 @@ def config(env):
     return {
         'queued': timedelta(hours=queued),
         'running': timedelta(hours=running),
+        'dispatch': timedelta(hours=float(env.get('STALE_DISPATCH_HOURS') or 36)),
         'keep': timedelta(days=float(env.get('KEEP_RUN_DAYS') or 14)),
         'own_run': env.get('GITHUB_RUN_ID', ''),
         'protected': {b for b in (env.get('REAP_PROTECTED_BRANCHES') or '').split(',') if b},
@@ -127,8 +130,10 @@ def decide(runs, artifacts, now, cfg, default_branch):
         label = f"{run.get('name') or run.get('workflow_id')} #{run.get('run_number')} on {run.get('head_branch')}"
         status = run.get('status')
         if status in QUEUED_STATES | RUNNING_STATES:
-            queued = status in QUEUED_STATES
-            bound = cfg['queued'] if queued else cfg['running']
+            if run.get('event') == 'workflow_dispatch':
+                bound = cfg['dispatch']
+            else:
+                bound = cfg['queued'] if status in QUEUED_STATES else cfg['running']
             started = parse_time(run.get('run_started_at') or run['created_at'])
             age = now - started
             if age >= bound and not protected_push_younger(run, bound):
