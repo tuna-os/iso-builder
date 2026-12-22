@@ -70,25 +70,29 @@ The e2e suite is two tiers:
 - **`e2e`** — runs on each pull request and push that changes code,
   `--grep-invert @full`. Page load and inspect only, ~2 min, no ISO written.
   It is the only browser check on a pull request, but it is not required.
-- **`full-matrix`** — dispatch-only, one cell per base variant, each building
+- **`full-matrix`** — dispatch-only, one cell per edition, each building
   and validating a multi-GB ISO.
 
 `@full` is a **format** proof: size >100 MB and the ISO9660 `CD001` magic at
-sector 16. The **boot** proof is the step chained behind it, which installs
-each ISO with LUKS under QEMU and verifies the installed system reboots
-(tunaOS `scripts/iso-e2e.sh`).
+sector 16. The guest step chained behind it (`harness/scripts/iso-e2e.sh`)
+proves more, but not the same thing for each cell:
 
-**Expect `full-matrix` to be mostly red, and do not "fix" it by raising
-budgets.** Measurement found two independent engine bugs, not one:
+- **The 77 TunaOS cells (`qualify: true`)**: a green cell proves a browser
+  build and a live boot under QEMU. An installer walkthrough also runs, but it
+  is advisory. A green cell does not prove an encrypted install or a reboot.
+  Only `strict_roundtrip_test` with `strict_install_mode=both` proves those.
+- **The two reference cells (`bluefin-dakota`, `aurora-stable`)**: a green cell
+  also proves a LUKS install and a reboot of the installed system.
 
-1. A non-deterministic hang fetching layers — Go's js/wasm
-   `streamReader.Read` selects only on the read promise, with no context
-   case, so a stalled response body blocks forever and no deadline can break
-   it. Different layer each run.
-2. The **wasm32 4 GiB ceiling** — Go targets 32-bit linear memory, so the
-   unpacked tree, the EROFS image and the ISO share one address space.
-   `flounder:xfce` is the smallest edition and the only one to get past (1),
-   where it dies at 4094 MB.
+The `full-matrix-report` job joins all cells of a sweep into one dated table in
+its step summary, its log and the `full-matrix-report-*` artifact. A planned
+cell that left no result shows `no result`.
+
+**Diagnose each red cell as a new finding, and do not "fix" it by raising
+budgets.** The two engine bugs that once made this job mostly red (a layer
+fetch hang and the wasm32 4 GiB ceiling) are fixed
+([tacklebox#156](https://github.com/tuna-os/tacklebox/issues/156)). The
+2026-12-21 sweep had both passing and failing cells.
 
 ## Concurrency is tuned, not boilerplate
 

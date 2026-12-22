@@ -225,13 +225,17 @@ full-build:
       mv "${RUNNER_TEMP}/${SLUG}-s${last}.iso" "${RUNNER_TEMP}/${SLUG}.iso"
     fi
 
-# Install the built ISO under QEMU with LUKS and verify the installed system
-# reboots (harness/scripts/iso-e2e.sh, the in-repo strict harness; harness/README.md).
+# Boot the built ISO under QEMU (harness/scripts/iso-e2e.sh; harness/README.md).
+# QUALIFY=true checks the live boot and drives the installer (advisory);
+# otherwise it installs with LUKS and verifies the installed system reboots.
 # Env: SLUG, QUALIFY, TBOX_E2E_IMAGE.
-# Install and boot the built ISO under QEMU (LUKS or strict GUI).
+# Verify the built ISO under QEMU (published live boot, or LUKS install).
 full-guest-verify:
     #!/usr/bin/env bash
     set -euo pipefail
+    # The workflow step is capped at 25 minutes. Give the harness an absolute
+    # deadline inside that cap, so it stops and prints its own diagnosis.
+    deadline=$(( $(date +%s) + 22 * 60 ))
     ISO="${RUNNER_TEMP}/${SLUG}.iso"
     if [ ! -f "$ISO" ]; then
       echo "::error::ISO file $ISO was not produced by Playwright build"
@@ -269,12 +273,17 @@ full-guest-verify:
     # environment; the VAR=val prefix carries the image ref to the harness.
     if [ "${QUALIFY}" = "true" ]; then
       echo "Running published-medium boot verification..."
-      sudo env -u TBOX_E2E_IMAGE "${GITHUB_WORKSPACE}/harness/scripts/iso-e2e.sh" "$ISO" --published \
+      # The advisory walkthrough polls a started install for 5400 s by default,
+      # longer than the whole step. That is the likely, not proven, reason the
+      # marlin-gnome cell hit the cap (run 50796053194). The harness handles
+      # the deadline's TERM only after the walkthrough returns, so bound both.
+      sudo env -u TBOX_E2E_IMAGE E2E_WALL_CLOCK_DEADLINE="$deadline" TUNAOS_WALKTHROUGH_INSTALL_TIMEOUT=600 "${GITHUB_WORKSPACE}/harness/scripts/iso-e2e.sh" "$ISO" --published \
         --output "luks-verify-${SLUG}" \
         --timeout 900
     else
       echo "Running LUKS installation and reboot verification..."
-      sudo TBOX_E2E_IMAGE="$TBOX_E2E_IMAGE" "${GITHUB_WORKSPACE}/harness/scripts/iso-e2e.sh" "$ISO" --luks \
+      sudo TBOX_E2E_IMAGE="$TBOX_E2E_IMAGE" E2E_WALL_CLOCK_DEADLINE="$deadline" \
+        "${GITHUB_WORKSPACE}/harness/scripts/iso-e2e.sh" "$ISO" --luks \
         --output "luks-verify-${SLUG}" \
         --timeout 900
     fi
