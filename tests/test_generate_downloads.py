@@ -43,7 +43,8 @@ def test_release_on_the_escape_hatch_repository_fills_the_media_writer_block(tmp
     name = "TunaOS-Media-Writer-Linux-x86_64.flatpak"
     asset_url = f"https://github.com/tuna-os/escape-hatch/releases/download/media-writer-v0.26.1/{name}"
     releases_url = "https://api.github.com/repos/tuna-os/escape-hatch/releases?per_page=30"
-    responses = {releases_url: [release("media-writer-v0.26.1", [name])]}
+    newest = release("media-writer-v0.26.1", [name])
+    responses = {releases_url: [newest], gen.LATEST_RELEASE_URL: newest}
     out = tmp_path / "downloads.json"
     monkeypatch.setattr(gen, "fetch_json", lambda url, token=None: responses[url])
     monkeypatch.setattr(gen.sys, "argv", ["generate-downloads.py", "--out", str(out)])
@@ -51,7 +52,44 @@ def test_release_on_the_escape_hatch_repository_fills_the_media_writer_block(tmp
     doc = gen.json.loads(out.read_text())
     assert doc["sources"]["mediaWriter"] == releases_url
     assert doc["mediaWriter"] == {
-        "version": "0.26.1", "assets": {"linux-x86_64": {"url": asset_url, "size": 1, "signed": False}}}
+        "version": "0.26.1", "assets": {"linux-x86_64": {
+            "url": asset_url, "size": 1, "signed": False,
+            "latestUrl": f"https://github.com/tuna-os/escape-hatch/releases/latest/download/{name}"}}}
+
+
+def generate(tmp_path, monkeypatch, releases, latest):
+    def fetch(url, token=None):
+        if url == gen.LATEST_RELEASE_URL:
+            if isinstance(latest, Exception):
+                raise latest
+            return latest
+        return releases
+    out = tmp_path / "downloads.json"
+    monkeypatch.setattr(gen, "fetch_json", fetch)
+    monkeypatch.setattr(gen.sys, "argv", ["generate-downloads.py", "--out", str(out)])
+    assert gen.main() == 0
+    return gen.json.loads(out.read_text())["mediaWriter"]
+
+
+def test_latest_links_follow_new_releases_and_version_stays_with_the_pinned_url(tmp_path, monkeypatch):
+    newest = release("media-writer-v1.2.0", list(gen.MEDIA_WRITER_ASSETS))
+    writer = generate(tmp_path, monkeypatch, [release("native-v5", ["x.zip"]), newest], newest)
+    assert set(writer["assets"]) == set(gen.MEDIA_WRITER_ASSETS.values())
+    for name, key in gen.MEDIA_WRITER_ASSETS.items():
+        asset = writer["assets"][key]
+        assert asset["latestUrl"] == f"https://github.com/tuna-os/escape-hatch/releases/latest/download/{name}"
+        # The version names the release of `url`, so the two cannot disagree.
+        assert asset["url"].endswith(f"/releases/download/media-writer-v{writer['version']}/{name}")
+
+
+def test_no_latest_link_unless_github_latest_is_the_chosen_release(tmp_path, monkeypatch, capsys):
+    # releases/latest is repository-wide: on another release the link is a 404.
+    newest = release("media-writer-v1.2.0", ["TunaOS-Media-Writer-macOS.dmg"])
+    for latest in (release("native-v5", ["x.zip"]), OSError("503")):
+        writer = generate(tmp_path, monkeypatch, [newest], latest)
+        assert "latestUrl" not in writer["assets"]["macos"]
+        assert writer["assets"]["macos"]["url"] == newest["assets"][0]["browser_download_url"]
+        assert "::warning::" in capsys.readouterr().out
 
 
 def test_no_media_writer_release_means_no_app_route():

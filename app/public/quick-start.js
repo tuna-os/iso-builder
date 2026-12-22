@@ -69,7 +69,7 @@
   loaded.then(() => {
     const asset = appAsset();
     if (!asset || !$q('fallback-app')) return;
-    Object.assign($q('fallback-app-link'), { href: asset.url, textContent: `${APP_NAME} for ${OS_NAMES[OS.id]}` });
+    Object.assign($q('fallback-app-link'), { href: appUrl(asset), textContent: `${APP_NAME} for ${OS_NAMES[OS.id]}` });
     $q('fallback-app').hidden = false;
   });
   $q('quick-back').hidden = !offered;
@@ -174,6 +174,9 @@
   const installerForLeaf = (leaf) => leaf ? globalThis.TboxWriteMedium?.installerForEntry?.(leaf.entry) ?? null : null;
   const prebuiltFor = (leaf) => leaf && downloads.prebuilt[`${leaf.entry.target.variant}-${leaf.entry.target.flavor}`];
   function appAsset() { return (OS.asset && downloads.mediaWriter?.assets?.[OS.asset]) || null; }
+  // latestUrl follows new releases between deploys. downloads.json's version
+  // and size describe the pinned url, so do not show them next to this link.
+  function appUrl(asset) { return asset.latestUrl || asset.url; }
   // tunaos-media-writer:// links open the app from 0.2.0 on; an older app
   // registers no handler, and the browser drops the link without a word.
   const DEEP_LINK_SINCE = [0, 2, 0];
@@ -248,7 +251,7 @@
     other.append('Also for ');
     rest.forEach(([key, value], index) => {
       if (index) other.append(' · ');
-      const link = Object.assign(document.createElement('a'), { href: value.url, textContent: assetLabel(key) });
+      const link = Object.assign(document.createElement('a'), { href: appUrl(value), textContent: assetLabel(key) });
       other.append(link);
     });
     if (asset) other.append('.');
@@ -395,7 +398,7 @@
     const blockReason = installer ? mediumBlockReason(installer) : (qualified(leaf) ? legacyBlockReason() : null);
     if (primary) $q('quick-app-reason').textContent = blockReason || 'This one can’t be built in a browser yet.';
     $q('quick-app-download').textContent = `Get ${APP_NAME} for ${OS_NAMES[OS.id]}`;
-    $q('quick-app-download').href = asset.url;
+    $q('quick-app-download').href = appUrl(asset);
     const links = appOpensLinks();
     $q('quick-app-links').hidden = !leaf;
     $q('quick-app-open').hidden = !links;
