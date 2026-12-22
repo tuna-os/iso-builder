@@ -33,7 +33,7 @@ depends on evidence, not preference (`app/public/quick-start.js`):
    full builder.
 
 On a phone, the page does not use these routes and offers no ISO. It says
-that you need a Windows, Mac or Linux PC and a USB stick of 16 GB or larger.
+that you need a Windows, Mac or Linux PC and a USB stick of 32 GB or larger.
 Its button sends the page link to your computer, or copies the link when the
 phone cannot share it. The link opens the page on the same desktop and base.
 

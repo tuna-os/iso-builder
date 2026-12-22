@@ -354,7 +354,7 @@ test.describe("the USB path, in plain words", () => {
     for (const options of [{}, { prebuilt: {}, mediaWriter: WRITER }]) {
       await open(page, options);
       await settled(page);
-      await expect(page.locator("#quick-usb")).toHaveText("You need a USB stick of 16 GB or larger; everything on it is erased.");
+      await expect(page.locator("#quick-usb")).toHaveText("You need a USB stick of 32 GB or larger; everything on it is erased.");
       await expect(page.locator("#quick-erase")).toHaveText("Installing erases the computer’s drive. Want to keep Windows? Use wootc.");
       await expect(page.locator("#quick-erase a")).toHaveAttribute("href", "https://tunaos.org/wootc");
     }
@@ -402,7 +402,7 @@ test.describe("a phone", () => {
     await open(page, { mediaWriter: WRITER, platform: "Android", mobile: true });
     await settled(page);
     expect((await route(page)).kind).toBe("mobile");
-    await expect(page.locator("#quick-phone-text")).toHaveText("You’ll need a Windows, Mac or Linux PC and a USB stick of 16 GB or larger. Open this page on that computer to download TunaOS.");
+    await expect(page.locator("#quick-phone-text")).toHaveText("You’ll need a Windows, Mac or Linux PC and a USB stick of 32 GB or larger. Open this page on that computer to download TunaOS.");
     for (const id of ["quick-prebuilt", "quick-download", "quick-app", "quick-usb", "quick-meta"]) await expect(page.locator(`#${id}`)).toBeHidden();
     await expect(page.locator("#quick-erase")).toBeVisible();
     await page.getByText("KDE Plasma", { exact: true }).click();
