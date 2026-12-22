@@ -197,6 +197,20 @@ test("the first-launch hint follows the release's recorded signing, per OS", asy
   await expect(page.locator("#quick-app-hint")).toHaveText("If Windows SmartScreen warns you, choose More info, then Run anyway.");
 });
 
+test("every app link follows the latest release when downloads.json names one", async ({ page }) => {
+  const latest = name => `https://github.com/tuna-os/escape-hatch/releases/latest/download/${name}`;
+  const writer = structuredClone(WRITER);
+  for (const asset of Object.values(writer.assets)) asset.latestUrl = latest(asset.url.split("/").pop());
+  await open(page, { prebuilt: {}, mediaWriter: writer });
+  await settled(page);
+  await expect(page.locator("#quick-app-download")).toHaveAttribute("href", writer.assets["linux-x86_64"].latestUrl);
+  await expect(page.locator("#quick-app-other a").nth(0)).toHaveAttribute("href", writer.assets.macos.latestUrl);
+  await expect(page.locator("#quick-app-other a").nth(1)).toHaveAttribute("href", writer.assets["windows-x64"].latestUrl);
+  await expect(page.locator("#fallback-app-link")).toHaveAttribute("href", writer.assets["linux-x86_64"].latestUrl);
+  // The pinned version is not the version these links download, so none is shown.
+  await expect(page.locator("#quick-app")).not.toContainText(writer.version);
+});
+
 test("macOS: the unsigned app opens from Privacy & Security, and Apple Silicon is told the stick is for a PC", async ({ page }) => {
   const warning = page.locator("#quick-arm"), note = page.locator("#quick-mac");
   await open(page, { mediaWriter: WRITER, platform: "macOS" });

@@ -59,6 +59,12 @@ releases. Its `prebuilt` section stays in the file and is always empty. If
 the script cannot read the releases, the page does not show the app route.
 Thus the page never links to a missing file.
 
+The app links use `latestUrl`, a `releases/latest/download/` address. A new
+Escape Hatch release thus reaches the page without a deploy. `version` and
+`size` describe the pinned `url` of each asset. Show them only next to `url`,
+not next to `latestUrl`. If the release is not the one that GitHub marks as
+latest, the script leaves out `latestUrl` and the page uses `url`.
+
 tunaos.org reads the same file from its download page, so
 `app/public/_headers` serves it (and `catalog-snapshot.json`) with
 `Access-Control-Allow-Origin: *`.

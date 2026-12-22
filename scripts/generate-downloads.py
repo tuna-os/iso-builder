@@ -5,7 +5,11 @@ Read at deploy time so the page never carries a hand-copied list. `prebuilt`
 stays in the schema and is always empty: R2 holds no ISOs, and the page builds
 each one from its GHCR image or hands it to Media Writer.
   - TunaOS Media Writer: the newest non-draft, non-prerelease GitHub release of
-    tuna-os/escape-hatch tagged media-writer-v*, keyed by platform.
+    tuna-os/escape-hatch tagged media-writer-v*, keyed by platform. `version`,
+    `size` and `signed` describe `url`, which is pinned to that release.
+    `latestUrl` follows releases/latest, so a release published after this
+    deploy reaches the page; never show `version` or `size` next to it. It is
+    left out when that release is not the one GitHub marks as latest.
 
 A release list that cannot be read leaves the app out and prints a GitHub
 Actions warning: the page then offers fewer routes, never a dead link.
@@ -20,7 +24,9 @@ import sys
 import urllib.request
 
 RELEASES_URL = "https://api.github.com/repos/tuna-os/escape-hatch/releases?per_page=30"
+LATEST_RELEASE_URL = "https://api.github.com/repos/tuna-os/escape-hatch/releases/latest"
 RELEASE_HOST = "https://github.com/tuna-os/escape-hatch/releases/download/"
+LATEST_HOST = "https://github.com/tuna-os/escape-hatch/releases/latest/download/"
 MEDIA_WRITER_ASSETS = {
     "TunaOS-Media-Writer-macOS.dmg": "macos",
     "TunaOS-Media-Writer-Windows-x64.msi": "windows-x64",
@@ -71,6 +77,18 @@ def media_writer_from_releases(releases: list, fetch=fetch_json) -> dict | None:
     return None
 
 
+def add_latest_urls(writer: dict, latest: dict) -> None:
+    # releases/latest covers the whole repository, which also releases other
+    # tools: on one of those, every latest link would be a 404.
+    tag = f"media-writer-v{writer['version']}"
+    if latest.get("tag_name") != tag:
+        print(f"::warning::releases/latest is {latest.get('tag_name')}, not {tag}; app links stay on {tag}")
+        return
+    for name, key in MEDIA_WRITER_ASSETS.items():
+        if key in writer["assets"]:
+            writer["assets"][key]["latestUrl"] = LATEST_HOST + name
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="app/public/downloads.json")
@@ -84,10 +102,16 @@ def main() -> int:
         "prebuilt": {},
         "mediaWriter": None,
     }
+    token = os.environ.get("GITHUB_TOKEN")
     try:
-        doc["mediaWriter"] = media_writer_from_releases(fetch_json(args.releases_url, os.environ.get("GITHUB_TOKEN")))
+        doc["mediaWriter"] = media_writer_from_releases(fetch_json(args.releases_url, token))
     except Exception as error:  # noqa: BLE001
         print(f"::warning::release list unavailable ({error}); the download page offers no Media Writer app")
+    if doc["mediaWriter"]:
+        try:
+            add_latest_urls(doc["mediaWriter"], fetch_json(LATEST_RELEASE_URL, token))
+        except Exception as error:  # noqa: BLE001 - the pinned links still work
+            print(f"::warning::latest release unreadable ({error}); app links stay on the pinned release")
     with open(args.out, "w", encoding="utf-8") as handle:
         json.dump(doc, handle, indent=1, sort_keys=True)
         handle.write("\n")
