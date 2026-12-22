@@ -9,10 +9,14 @@
 #
 # @full itself is a *format* proof: it asserts size >100 MB and the ISO9660
 # CD001 magic at sector 16. The *boot* proof is the step chained behind it
-# in full-matrix, which installs each built ISO with LUKS under QEMU and
-# verifies the installed system reboots (tunaOS scripts/iso-e2e.sh). A green
-# full-matrix cell therefore means: built in the browser, installed with
-# full-disk encryption, and booted — not just "looks like an ISO".
+# in full-matrix (harness/scripts/iso-e2e.sh), and it differs per cell:
+#   qualify=true (the 77 TunaOS cells): the live medium boots under QEMU. An
+#     installer walkthrough also runs, but it is advisory and cannot fail the
+#     cell. A green cell does NOT prove an encrypted install or a reboot;
+#     only strict_roundtrip_test with strict_install_mode=both proves those.
+#   qualify=false (bluefin-dakota, aurora-stable): installed with LUKS, and
+#     the installed system reboots.
+# full-matrix-report joins all cells of a sweep into one dated table.
 # (Browser/CI boot parity history: tuna-os/tunaOS#673.)
 #
 # Historical context, now resolved: do not read a red cell here as expected.
@@ -33,8 +37,8 @@
 # Both were fixed in tacklebox's engine (tuna-os/tacklebox#156, closed), and
 # the local trackers #47/#48/#49 are closed with the roadmap rows complete.
 #
-# What is not established is that this job passes: verification is still
-# active (#126). Treat a failure as a new finding to diagnose, and still
+# The 2026-12-21 sweep (run 50796053194) had both passing and failing cells,
+# and verification is still active (#126). Treat a failure as a new finding to diagnose, and still
 # don't "fix" it by raising budgets, which measurement refuted the first time.
 name: CI
 
@@ -1448,6 +1452,7 @@ jobs:
             !luks-verify-*/*.qcow2
             !luks-verify-*/swtpm/
             !luks-verify-*/vsock-ssh-key*
+            !luks-verify-*/**/*.sock
           if-no-files-found: ignore
 
       # The spec writes one browser-half QualificationEvidence v1 file
@@ -1504,6 +1509,36 @@ jobs:
           path: e2e/test-results/qual-evidence-${{ matrix.edition.slug }}*.json
           if-no-files-found: error
 
+      # One small JSON per cell for full-matrix-report. After every step that
+      # can turn the cell red, and before cleanup removes luks-verify-*/.
+      - name: write cell result
+        if: ${{ always() && github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true' }}
+        timeout-minutes: 2
+        env:
+          SLUG: ${{ matrix.edition.slug }}
+          EDITION_REF: ${{ matrix.edition.ref }}
+          EDITION_BASE: ${{ matrix.edition.base }}
+          QUALIFY: ${{ matrix.edition.qualify }}
+          OUTCOME_BROWSER_BUILD: ${{ steps.browser-build.outcome }}
+          OUTCOME_VERIFY_GUEST: ${{ steps.verify-guest.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          python3 -I scripts/full-matrix-report.py cell \
+            --slug "$SLUG" --ref "$EDITION_REF" --base "$EDITION_BASE" --qualify "$QUALIFY" \
+            --browser-build "$OUTCOME_BROWSER_BUILD" --verify-guest "$OUTCOME_VERIFY_GUEST" \
+            --job-status "$JOB_STATUS" --harness-output "luks-verify-$SLUG" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --sha "$GITHUB_SHA" \
+            --out "$RUNNER_TEMP/cell-result-$SLUG.json"
+
+      - name: upload cell result
+        if: ${{ always() && github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true' }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: cell-result-${{ matrix.edition.slug }}-run${{ github.run_id }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cell-result-${{ matrix.edition.slug }}.json
+          if-no-files-found: error
+
       # Last step, after every upload that reads test-results/ and luks-verify-*/:
       # remove what this cell created and nothing else (its multi-GB ISOs under
       # RUNNER_TEMP, the root-owned harness output with its qcow2 disks, the
@@ -1534,6 +1569,47 @@ jobs:
             cat "$f"
             echo "::error title=$SLUG failed::$(sed -e 's/%/%25/g' "$f" | sed -z 's/\n/%0A/g')"
           fi
+
+  # One dated table for the whole sweep (#126): every planned edition, also the
+  # ones whose cell failed or left no result. Read-only, and green once the
+  # table exists, because the cells themselves carry the red.
+  full-matrix-report:
+    needs: [full-plan, full-matrix]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.event.inputs.run_full == 'true' && github.event.inputs.strict_roundtrip_test != 'true' && github.event.inputs.pair != 'true' && needs.full-plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: download cell results
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: cell-result-*
+          path: cell-results
+
+      - name: write the result table
+        env:
+          EDITIONS: ${{ needs.full-plan.outputs.editions }}
+        run: |
+          printf '%s' "$EDITIONS" > "$RUNNER_TEMP/plan.json"
+          python3 -I scripts/full-matrix-report.py report \
+            --plan "$RUNNER_TEMP/plan.json" --cells cell-results \
+            --run-id "$GITHUB_RUN_ID" --sha "$GITHUB_SHA" \
+            --markdown full-matrix-report/full-matrix-report.md \
+            --json full-matrix-report/full-matrix-report.json
+          tee -a "$GITHUB_STEP_SUMMARY" < full-matrix-report/full-matrix-report.md
+
+      - name: upload the result table
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: full-matrix-report-run${{ github.run_id }}-a${{ github.run_attempt }}
+          path: full-matrix-report/
+          retention-days: 90
+          if-no-files-found: error
 
   worker-test:
     # Relay logic (worker/cors-shim.js) ships to relay.tunaos.org from the
