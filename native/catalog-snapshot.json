@@ -4,7 +4,7 @@
   "kind": "catalog-snapshot",
   "producerRevision": "060652466436eb8b17dcd49e3cbbe4f531c244be",
   "schemaVersion": 1,
-  "snapshotDigest": "sha256:ce78a9955ca033af10106135051c28e4cc5f051c1d9b49f262b813b532575806",
+  "snapshotDigest": "sha256:0ea7a6caa14e79c8bc28671072d29a3ded7b7dd9947a9248584dbe451783a88c",
   "targets": [
     {
       "availability": {
@@ -4640,6 +4640,14 @@
         "layerCount": 65,
         "pkgManager": "dnf",
         "repoFamily": "fedora"
+      },
+      "installer": {
+        "cosignIdentity": "https://github.com/tuna-os/tunaOS/.github/workflows/image-installer.yml@refs/heads/main",
+        "manifestDigest": "sha256:4e25cac6a2300ab948c5458bf606b98f0f799f9222adb9456dff73bbae9be916",
+        "receiptDigest": "sha256:21c69be25b48ac3054b8138a3ca2f76efdc9fb641388186c32f4a5e272ebd156",
+        "ref": "ghcr.io/tuna-os/installer:bonito-tuna-20261222",
+        "sha256": "sha256:ee13dd5c4909faf0246213f84ad717c8ef0417dafefcc433468e643ba64c5e0c",
+        "sizeBytes": 16634626560
       },
       "publication": {
         "ref": "ghcr.io/tuna-os/bonito:tuna",
