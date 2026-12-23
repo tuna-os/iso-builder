@@ -68,8 +68,14 @@ encrypted install or a reboot. Why they passed this time is not established.
   watchdog had not fired, so the evidence points to slow progress, not a dead
   engine. Inspect may now take 40 minutes, within the same 90-minute total for
   inspect and build. No run has measured that change yet.
-- `projectbluefin/dakota:stable`: red. It failed again; the cause is not
-  established.
+- `projectbluefin/dakota:stable`: red. It failed again; the cause was not
+  established in this run. After
+  [#828](https://github.com/tuna-os/iso-builder/pull/828), a later run on `main`
+  ([51315999770](https://github.com/tuna-os/iso-builder/actions/runs/51315999770),
+  2026-12-23) passed the browser build (9.5 GiB ISO). The live boot then failed
+  because `/sysroot` did not mount, so the run reached no LUKS install or reboot.
+  The cause of the mount failure is not established
+  ([#822](https://github.com/tuna-os/iso-builder/issues/822)).
 
 ## Gated by the catalog
 

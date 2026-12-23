@@ -16,6 +16,23 @@ MAX_LINES = 12
 MAX_WIDTH = 200
 # A workflow command prefix; printed again, the runner would act on it.
 COMMAND = re.compile(r'^\s*(?:::(?:error|warning)\b.*?::\s*)+')
+GUEST_STEPS = ('verify-guest', 'strict-guest')
+# Terminal escapes in the guest serial log: OSC and other strings, CSI, the rest.
+ANSI = re.compile(r'\x1b[\]PX^_][^\x07\x1b\n]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[ -/]*[0-~]')
+CONTROL = re.compile(r'[\x00-\x08\x0b-\x1f\x7f]')
+# Serial lines that explain a failed boot. SYSTEMD_UNIT lines name the units
+# that failed, mostly as a consequence, so CAUSES go first when space is short.
+SYSTEMD_UNIT = re.compile(r'^\s*\[\s*(?:FAILED|DEPEND)\s*\]|\bsystemd\[\d+\]:')
+CAUSES = (
+    re.compile(r'Tacklebox:.*(?:FATAL|WARNING|ERROR|cannot|not found|did not appear|failed|blocked)'),
+    re.compile(r'^(?=.*\b(?:overlay|overlayfs|erofs|squashfs|isofs|loop\d*|sr0)\b)'
+               r'.*(?:\berror\b|fail|cannot|can\'t|unable|invalid|unsupported|not supported|unknown|corrupt)', re.I),
+    re.compile(r'(?:^|[\s:])mount(?:\[\d+\])?: (?!.*mounted read-only)'),
+    re.compile(r'Kernel panic'),
+)
+CONSEQUENCES = re.compile(r'Failed to |Dependency failed|emergency (?:mode|shell)', re.I)
+# The parts that differ between repeats of one kernel message.
+REPEAT = re.compile(r'^\s*\[\s*\d+\.\d+\]|\b(?:sector|block) \d+')
 
 
 def _trim(s):
@@ -91,6 +108,44 @@ def _guest_lines(temp, slug):
     return tuple(_non_blank(COMMAND.sub('', x) for x in lines) for lines in (errors, raw))
 
 
+def _serial_lines(path):
+    """(likely causes, all selected lines, all lines) of the guest serial log.
+
+    None when the log is missing or unreadable.
+    """
+    try:
+        with open(path, errors='replace', newline='') as f:
+            text = f.read()
+    except Exception:
+        return None
+    # `##[` starts a workflow command anywhere in a line.
+    text = CONTROL.sub('', ANSI.sub('', text)).replace('##[', '# #[')
+    raw = [x for x in text.split('\n') if x.strip()]
+    causes, selected, seen = [], [], set()
+    for line in raw:
+        cause = not SYSTEMD_UNIT.search(line) and any(c.search(line) for c in CAUSES)
+        key = REPEAT.sub('', line).strip()
+        if key in seen or not (cause or CONSEQUENCES.search(line)):
+            continue
+        seen.add(key)
+        selected.append(line)
+        if cause:
+            causes.append(line)
+    return tuple(_non_blank(f'serial: {x}' for x in lines) for lines in (causes, selected, raw))
+
+
+def _serial_excerpt(serial, limit):
+    causes, selected, raw = serial
+    if not raw:
+        return ['serial: log is empty'][:limit]
+    if not selected:
+        return raw[max(0, len(raw) - limit):]
+    if len(selected) <= limit:
+        return selected
+    rest = [x for x in selected if x not in causes]
+    return (_excerpt(causes, limit) + rest)[:limit]
+
+
 def _non_blank(lines):
     return [x for x in map(_trim, lines) if x]
 
@@ -113,19 +168,23 @@ def _excerpt(block, limit):
     return block[:limit - 1] + block[-1:]
 
 
-def _error_lines(results, temp, slug, limit):
+def _error_lines(results, temp, slug, limit, serial_path=None):
     out = []
     try:
         guest_errors, guest_all = _guest_lines(temp, slug) if temp else ([], [])
         guest = guest_errors or guest_all[-limit:]
-        sources = [_evidence_errors(results), _context_errors(results), [guest]]
+        serial = _serial_lines(serial_path) if serial_path else None
+        serial_all = _serial_excerpt(serial, limit) if serial else []
+        sources = [_evidence_errors(results), _context_errors(results), [guest, serial_all]]
         quotas = _share([sum(map(len, s)) for s in sources], limit)
-        if not guest_errors:
-            # No error to lead with: the end of the log says the most.
-            sources[2] = [guest[len(guest) - quotas[2]:]]
-        for blocks, quota in zip(sources, quotas):
+        for blocks, quota in zip(sources[:2], quotas):
             for block, n in zip(blocks, _share([len(b) for b in blocks], quota)):
                 out.extend(_excerpt(block, n))
+        guest_quota, serial_quota = _share([len(guest), len(serial_all)], quotas[2])
+        # With no error to lead with, the end of the harness log says the most.
+        out.extend(_excerpt(guest, guest_quota) if guest_errors else guest[len(guest) - guest_quota:])
+        if serial:
+            out.extend(_serial_excerpt(serial, serial_quota))
     except Exception:
         pass
     return out
@@ -155,7 +214,11 @@ def build(args, env):
                 pass
     lines.append('ISO: ' + ('; '.join(isos) if isos else 'none on disk'))
     lines.append(f'free: / {_free("/")}; RUNNER_TEMP {_free(temp) if temp else "unset"}')
-    errs = _error_lines(args.results, temp, args.slug, MAX_LINES - len(lines) - 1)
+    serial_path = None
+    if any(n in GUEST_STEPS and o == 'failure' for n, o in args.step_pairs):
+        # The harness --output directory in the justfile.
+        serial_path = args.serial or os.path.join(f'luks-verify-{args.slug}', 'serial.log')
+    errs = _error_lines(args.results, temp, args.slug, MAX_LINES - len(lines) - 1, serial_path)
     lines.append('errors: ' + ('' if errs else f'none found under {args.results}'))
     lines.extend(errs)
     return [_trim(x) for x in lines][:MAX_LINES]
@@ -167,6 +230,7 @@ def main(argv=None):
         ap.add_argument('--slug', required=True)
         ap.add_argument('--out', required=True)
         ap.add_argument('--results', default='e2e/test-results')
+        ap.add_argument('--serial', help='guest serial log (default: luks-verify-<slug>/serial.log)')
         ap.add_argument('--step', action='append', default=[], metavar='NAME=OUTCOME',
                         help='step outcome in job order, repeatable')
         args = ap.parse_args(argv)

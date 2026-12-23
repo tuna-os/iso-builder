@@ -182,6 +182,111 @@ def test_without_a_guest_log_the_output_is_unchanged(tmp_path):
     assert out.read_text().splitlines()[-1] == f'errors: none found under {tmp_path / "nope"}'
 
 
+SYSROOT_FAILED = ('[\x1b[0;1;31mFAILED\x1b[0m] Failed to mount '
+                  '\x1b[0;1;39msysroot.mount\x1b[0m - /sysroot.\r')
+NOT_READY = 'ERROR: readiness marker not seen within 900s'
+
+
+def run_serial(tmp, serial, guest=NOT_READY, outcome='failure', extra=()):
+    """Run in tmp, with the serial log at the harness's default output path."""
+    if guest is not None:
+        guest_log(tmp, guest + '\n')
+    if serial is not None:
+        (tmp / 'luks-verify-cell').mkdir()
+        (tmp / 'luks-verify-cell' / 'serial.log').write_bytes(serial.encode())
+    out = tmp / 'summary.txt'
+    r = subprocess.run([sys.executable, '-I', str(SCRIPT), '--slug', 'cell', '--out', str(out),
+                        '--results', 'nope', '--step', 'browser-build=success',
+                        '--step', f'verify-guest={outcome}', *extra], cwd=tmp,
+                       env={'RUNNER_TEMP': str(tmp / 'temp'), 'PATH': '/usr/bin:/bin'},
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and r.stderr == ''
+    return out
+
+
+def test_serial_boot_failure_is_shown_without_ansi_after_the_harness_error(tmp_path):
+    out = run_serial(tmp_path, '\n'.join([
+        '[    1.0] loop: module loaded\r', SYSROOT_FAILED, SYSROOT_FAILED,
+        '[\x1b[0;1;38:5:185mDEPEND\x1b[0m] Dependency failed for OSTree Prepare OS/.\r',
+        '\x1b]3008;start=abc\x1b\\Entering emergency mode. Exit the shell to continue.\r', '[  OK  ] Reached target\r']))
+    assert errors(out) == [
+        NOT_READY,
+        'serial: [FAILED] Failed to mount sysroot.mount - /sysroot.',
+        'serial: [DEPEND] Dependency failed for OSTree Prepare OS/.',
+        'serial: Entering emergency mode. Exit the shell to continue.']
+
+
+def test_serial_causes_survive_many_systemd_failures(tmp_path):
+    fatal = 'Tacklebox: FATAL: cannot loop-mount /LiveOS/squashfs.img'
+    overlay = "[12.5] overlayfs: failed to resolve '/run/lower': -2"
+    out = run_serial(tmp_path, '\n'.join([
+        *(f'[FAILED] Failed to start early{n}.service.' for n in range(20)), fatal,
+        *(f'[FAILED] Failed to mount overlay{n}.mount.' for n in range(20)), overlay,
+        overlay.replace('12.5', '13.5'),
+        *(f'[DEPEND] Dependency failed for late{n}.' for n in range(20))]))
+    errs = errors(out)
+    assert errs[:3] == [NOT_READY, f'serial: {fatal}', f'serial: {overlay}']
+    assert errs[3] == 'serial: [FAILED] Failed to start early0.service.' and len(errs) == 7
+
+
+def test_serial_selects_each_kind_of_cause(tmp_path):
+    lines = ['Tacklebox: live device /dev/sr0 did not appear within 60s',
+             '>>> Tacklebox: ERROR: failed to rebase /sysroot',
+             'mount[412]: mount: /sysroot: wrong fs type, bad option, bad superblock on overlay.',
+             '[9.1] erofs (device loop0): cannot find valid erofs superblock',
+             '[9.2] I/O error, dev sr0, sector 64 op 0x0:(READ)',
+             '[9.9] Kernel panic - not syncing: Attempted to kill init!']
+    noise = ['>>> Tacklebox: live root prepared (sysroot.mount assembles the overlay)',
+             'mount: /run/live: WARNING: source write-protected, mounted read-only.',
+             '[    9.3] I/O error, dev sr0, sector 72 op 0x0:(READ)']
+    out = run_serial(tmp_path, '\n'.join([noise[0], *lines[:5], *noise[1:], lines[5]]))
+    assert errors(out) == [NOT_READY, *(f'serial: {x}' for x in lines)]
+
+
+def test_serial_without_a_match_shows_its_tail(tmp_path):
+    out = run_serial(tmp_path, '\r\n'.join([*(f'boot line {n}' for n in range(30)), '', '\x1b[0m', '']))
+    assert errors(out) == [NOT_READY, *(f'serial: boot line {n}' for n in range(24, 30))]
+
+
+def test_empty_serial_log_is_named(tmp_path):
+    assert errors(run_serial(tmp_path, '')) == [NOT_READY, 'serial: log is empty']
+
+
+def test_missing_or_unreadable_serial_log_leaves_the_output_unchanged(tmp_path):
+    assert errors(run_serial(tmp_path, None)) == [NOT_READY]
+    (tmp_path / 'luks-verify-cell' / 'serial.log').mkdir(parents=True)
+    assert errors(run_serial(tmp_path, None, guest=None)) == [NOT_READY]
+
+
+def test_serial_is_read_only_when_the_guest_step_failed(tmp_path):
+    assert errors(run_serial(tmp_path, SYSROOT_FAILED, outcome='skipped')) == [NOT_READY]
+
+
+def test_serial_argument_overrides_the_default_path(tmp_path):
+    other = tmp_path / 'other.log'
+    other.write_text('Kernel panic - not syncing\n')
+    out = run_serial(tmp_path, SYSROOT_FAILED, extra=('--serial', str(other)))
+    assert errors(out) == [NOT_READY, 'serial: Kernel panic - not syncing']
+
+
+def test_serial_keeps_the_line_and_width_limits(tmp_path):
+    out = run_serial(tmp_path, '\n'.join(f'Tacklebox: FATAL: number {n} ' + 'z' * 300 for n in range(40)),
+                     guest='\n'.join(f'ERROR: harness {n}' for n in range(40)))
+    errs = errors(out)
+    assert len(out.read_text().splitlines()) == 12
+    assert errs[0] == 'ERROR: harness 0'
+    serial = [e for e in errs if e.startswith('serial: ')]
+    assert len(serial) == 3 and all(len(e) == 200 for e in serial)
+    assert 'number 0 ' in serial[0] and 'number 39 ' in serial[-1]
+
+
+def test_serial_line_cannot_act_as_a_workflow_command(tmp_path):
+    out = run_serial(tmp_path, '::add-mask::Kernel panic\n##[error]Kernel panic two\n')
+    for line in out.read_text().splitlines():
+        assert not line.lstrip().startswith('::') and '##[' not in line
+    assert 'serial: ::add-mask::Kernel panic' in errors(out)
+
+
 def _job(text, name):
     start = text.index(f'\n  {name}:\n')
     nxt = text.find('\n  worker-test:', start) if name == 'full-matrix' else text.find('\n  full-matrix:', start)
