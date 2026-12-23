@@ -15,7 +15,7 @@ const path = require("path");
 const fs = require("fs");
 const { qualifiedCatalogFixture } = require("./qualified-catalog-fixture");
 const { observeLoadedWasm, loadedWasmMeasurement, hashSavedIso, buildOperationIdentity, completedBuildResult, diagnosticRecord, observeRegistryTransfers, observeConsumedBuildInputs, completedInputMeasurements, observeFrontendResponses, browserObservedInputRecord, captureExecutingSource, finalizeExecutingSource } = require("./build-measurements");
-const { removeSavePicker, buildFailedSignature } = require("./full-harness");
+const { removeSavePicker, buildFailedSignature, phaseBudgets, timeLimitNote } = require("./full-harness");
 const { diagnosticGrantFromEnv, installDiagnosticGrant, strictObservedGrantFromEnv, installStrictObservedGrant, resolveLiveDigests, resolveLiveOverlayPins, catalogEntryFor, pageImageFor, refreshDiagnosticSnapshot, parseGateRefusal, gateRefusalMessage, gateRefusalSummary, staleOverlaySummary } = require("./diagnostic-gate");
 const { campaignValue, pairEnvironment, digest: pairDigest } = require("./pair-protocol");
 const CATALOG = require("../../app/public/catalog-snapshot.json");
@@ -48,6 +48,14 @@ const WAIT_MS = Number(process.env.TBOX_E2E_WAIT_MS || 1_200_000);
 // writing, so the build gets 70 min. inspect 20 + build 70 stays under the
 // 95 min per-test cap in the justfile's full-build recipe.
 const BUILD_WAIT_MS = Number(process.env.TBOX_E2E_BUILD_WAIT_MS || 4_200_000);
+// The split above fits only catalog targets. A target outside the catalog (the
+// reference cells) has no pinned facts, so inspect itself does the complete
+// download and unpack: in run 51273148225 ublue-os/aurora:stable was still
+// moving, at layer part 216 of 256, when the 20 min inspect wait ended. Such a
+// target gets 40 + 50 min instead of 20 + 70: the same 90 min total, under the
+// same per-test cap. TBOX_E2E_WAIT_MS and TBOX_E2E_BUILD_WAIT_MS still win.
+const UNCATALOGED_WAIT_MS = Number(process.env.TBOX_E2E_UNCATALOGED_WAIT_MS || 2_400_000);
+const UNCATALOGED_BUILD_WAIT_MS = Number(process.env.TBOX_E2E_UNCATALOGED_BUILD_WAIT_MS || 3_000_000);
 // The engine is a Go binary on wasm32, so the unpacked tree, the EROFS
 // image and the ISO all share one 4 GiB linear-memory address space. Every
 // red cell in the first full sweep was that one ceiling:
@@ -448,6 +456,14 @@ test.describe("iso builder", () => {
       await page.route("**/catalog-snapshot.json", (route) => route.fulfill({ json: refreshed.doc }));
     }
     const initrd = process.env.TBOX_E2E_INITRD_URL || "";
+    const cataloged = catalogEntryFor(CATALOG, IMAGE, process.env.TBOX_E2E_PLATFORM || undefined) !== null;
+    const budgets = phaseBudgets({
+      cataloged,
+      env: process.env,
+      catalog: { inspectMs: WAIT_MS, buildMs: BUILD_WAIT_MS },
+      uncataloged: { inspectMs: UNCATALOGED_WAIT_MS, buildMs: UNCATALOGED_BUILD_WAIT_MS },
+    });
+    console.log(`budgets for ${IMAGE} (${cataloged ? "in" : "not in"} the catalog): inspect ${budgets.inspectMs} ms, build ${budgets.buildMs} ms`);
 
     // Without these, a stalled inspect reports only `Received: disabled` —
     // identical output whether the unpack is merely slow or threw. The
@@ -554,12 +570,14 @@ test.describe("iso builder", () => {
     // stops a terminal failure from eating the whole per-phase budget.
     function watch(what, stallMs) {
       let cancel = () => {};
+      let last = null;
+      let moved = Date.now();
+      let stopped = false;
       const promise = new Promise((_, reject) => {
-        let last = null;
-        let moved = Date.now();
         let ticks = 0;
         const stop = (err) => {
           clearInterval(tick);
+          stopped = true;
           reject(err);
         };
         const tick = setInterval(async () => {
@@ -590,7 +608,7 @@ test.describe("iso builder", () => {
       });
       // Whichever side loses the race is never awaited.
       promise.catch(() => {});
-      return { promise, cancel };
+      return { promise, cancel, stopped: () => stopped, progress: () => ({ sig: last, sinceMovedMs: Date.now() - moved }) };
     }
 
     // Both phases fail the same way and deserve the same evidence: the last
@@ -598,12 +616,13 @@ test.describe("iso builder", () => {
     // instrumented inspect, so flounder:xfce's build-phase OOM surfaced as a
     // naked `waitForEvent: Timeout 1200000ms exceeded` with the panic that
     // caused it 19 minutes upstream in the log.
-    const describe = async (what, e) => {
+    const describe = async (what, e, note = "") => {
       const stage = await stageText();
       const logText = (await page.locator("#log").textContent().catch(() => "")) || "";
       await shot(page, `05-${what}-stalled-${slug(IMAGE)}.png`);
       return new Error(
         `${what} never completed for ${IMAGE}\n` +
+          (note ? `  ${note}\n` : "") +
           `  last stage: ${stage}  (wasm=${Math.round(await wasmMB())} MB)\n` +
           (death ? `  engine died: ${death}\n` : "") +
           `  log tail:\n${logText.split("\n").slice(-40).join("\n")}\n\n${e.message}`,
@@ -615,7 +634,7 @@ test.describe("iso builder", () => {
     // reported anything.
     class GateRefused extends Error {}
     const gateRefusal = page
-      .waitForFunction(() => /^Browser build unavailable:/.test(document.getElementById("stage")?.textContent || ""), null, { timeout: WAIT_MS, polling: 500 })
+      .waitForFunction(() => /^Browser build unavailable:/.test(document.getElementById("stage")?.textContent || ""), null, { timeout: budgets.inspectMs, polling: 500 })
       .then(async () => {
         const reason = parseGateRefusal(await stageText()) || "unparsed gate reason";
         const info = { image: IMAGE, platform: process.env.TBOX_E2E_PLATFORM || null, reason, diagnosticRequested: Boolean(diagnosticGrant) };
@@ -628,13 +647,17 @@ test.describe("iso builder", () => {
     const inspectWatch = watch("inspect", STALL_MS);
     try {
       await Promise.race([
-        expect(page.locator("#build")).toBeEnabled({ timeout: WAIT_MS }),
+        expect(page.locator("#build")).toBeEnabled({ timeout: budgets.inspectMs }),
         inspectWatch.promise,
         gateRefusal,
       ]);
     } catch (e) {
       if (e instanceof GateRefused) throw e;
-      throw await describe("inspect", e);
+      // Neither the watchdog nor a dead engine: the overall wait ran out. Say so,
+      // and say how fresh the progress was, to tell slow from wedged. The 1 s
+      // allows for clock differences between this process and Playwright's timer.
+      const expired = !death && !inspectWatch.stopped() && performance.now() - inspectStartedAt >= budgets.inspectMs - 1_000;
+      throw await describe("inspect", e, expired ? timeLimitNote({ what: "inspect", limitMs: budgets.inspectMs, ...inspectWatch.progress() }) : "");
     } finally {
       inspectWatch.cancel();
     }
@@ -657,7 +680,7 @@ test.describe("iso builder", () => {
     let dl;
     let buildIdentity;
     try {
-      const download = page.waitForEvent("download", { timeout: BUILD_WAIT_MS });
+      const download = page.waitForEvent("download", { timeout: budgets.buildMs });
       const buildClickedAt = performance.now();
       await page.locator("#build").click();
     await page.locator("#review-create").click();
