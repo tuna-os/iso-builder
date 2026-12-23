@@ -27,13 +27,17 @@ sweep and update this file:
 ## New findings
 
 These 5 editions failed although the catalog gate did not refuse them. **The
-causes are not established**; for `ublue-os/aurora:stable`, a later run shows a
-likely one.
+causes are not established**, except for `projectbluefin/dakota:stable`; for
+`ublue-os/aurora:stable`, a later run shows a likely one.
 
 - `marlin:niri`: the browser build passed (12.1 GiB ISO); the live boot (guest) step failed with exit code 2.
 - `yellowfin:gnome-nvidia`: the browser build failed, with no ISO on disk; the live boot did not run.
 - `marlin:kde-nvidia`: the browser build failed, with no ISO on disk; the live boot did not run.
 - `projectbluefin/dakota:stable`: the browser build failed, with no ISO on disk; the live boot did not run.
+  A diagnostic re-run ([51271204542](https://github.com/tuna-os/iso-builder/actions/runs/51271204542))
+  showed the cause: the app requested a live-source receipt for a custom image,
+  which has no live overlay, so the engine refused the build
+  ([#822](https://github.com/tuna-os/iso-builder/issues/822)).
 - `ublue-os/aurora:stable`: the browser build failed, with no ISO on disk; the live boot did not run.
   A re-run on `main` ([51273148225](https://github.com/tuna-os/iso-builder/actions/runs/51273148225))
   reached the 20-minute inspect limit while layers were still being processed
