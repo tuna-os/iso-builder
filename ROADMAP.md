@@ -21,7 +21,7 @@ stream a custom bootable ISO to local storage.
 - Native cross-platform desktop writer app (`native/`) implements multi-boot drive management across Linux, macOS, and Windows.
 - Browser streaming and OPFS quota management implemented (#47, #48, #49).
 - Browser build readiness verification ongoing (#126, full-matrix pipeline).
-- The 2026-12-21 full-matrix sweep (run 50796053194) completed with failures. Encrypted install and reboot is not yet measured for the TunaOS cells (#126).
+- The [2026-12-22 full-matrix sweep](docs/full-matrix-results.md) (run 51069906969) finished all 79 editions: 48 built and booted live, 26 were gated by the catalog, and 5 failed for reasons not yet known. Encrypted install and reboot is not yet measured for the TunaOS cells (#126).
 
 ### Priorities
 

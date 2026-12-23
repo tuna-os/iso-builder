@@ -37,9 +37,11 @@
 # Both were fixed in tacklebox's engine (tuna-os/tacklebox#156, closed), and
 # the local trackers #47/#48/#49 are closed with the roadmap rows complete.
 #
-# The 2026-12-21 sweep (run 50796053194) had both passing and failing cells,
-# and verification is still active (#126). Treat a failure as a new finding to diagnose, and still
-# don't "fix" it by raising budgets, which measurement refuted the first time.
+# The 2026-12-22 sweep (run 51069906969) had 48 green cells, 26 gated by the
+# catalog and 5 new findings, whose causes are not known yet. See
+# docs/full-matrix-results.md. Verification is still active (#126). Treat a
+# failure that is not gated as a new finding to diagnose, and still don't
+# "fix" it by raising budgets, which measurement refuted the first time.
 name: CI
 
 # Least-privilege default (iso-builder#117): no job here needs to write

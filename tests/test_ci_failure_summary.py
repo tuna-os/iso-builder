@@ -1,4 +1,5 @@
 """#447: failed qualification jobs end with a short, legible failure summary."""
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -60,6 +61,84 @@ def test_roundtrip_iso_and_failed_build_evidence(tmp_path):
     assert r.returncode == 0
     text = out.read_text()
     assert 'boom in build' in text and 'cell-roundtrip.iso' in text
+
+
+# The message that describe() in e2e/tests/builder.spec.js builds.
+BUILD_ERROR = '\n'.join([
+    'build never completed for marlin:kde-nvidia',
+    '  last stage: Build failed.  (wasm=812 MB)',
+    '  engine died: [browser:log] !!! tbox failed: example engine reason',
+    '  log tail:',
+    *(f'log line {n} ' + 'y' * 80 for n in range(40)),
+    '',
+    'engine died during build: example underlying error',
+    '',
+])
+
+
+def error_context(message=None):
+    """The file as Playwright's lib/errorContext.js writes it."""
+    details = ['', '# Error details', '', '```', f'Error: {message}', '```', '',
+               '```yaml', '- text: aria snapshot of the error', '```'] if message else []
+    return '\n'.join([
+        '# Instructions', '', '- Following Playwright test failed.',
+        '- Explain why, be concise, respect Playwright best practices.',
+        '- Provide a snippet of code with the fix, if possible.', '',
+        '# Test info', '', '- Name: builder.spec.js >> iso builder >> full build @full',
+        '- Location: tests/builder.spec.js:430:3', *details, '',
+        '# Page snapshot', '', '```yaml', '- heading "TunaOS ISO Builder"', '```', '',
+        '# Test source', '', '```ts', '  609 | # not a heading', '```'])
+
+
+def errors(out):
+    lines = out.read_text().splitlines()
+    assert len(lines) <= 12 and all(len(x) <= 200 for x in lines)
+    return lines[lines.index('errors:') + 1:]
+
+
+def test_error_context_shows_the_error_not_the_preamble(tmp_path):
+    res = tmp_path / 'test-results' / 'case'
+    res.mkdir(parents=True)
+    (res / 'error-context.md').write_text(error_context(BUILD_ERROR))
+    r, out = run(tmp_path, tmp_path / 'test-results')
+    assert r.returncode == 0
+    errs = errors(out)
+    assert errs[:3] == [
+        'Error: build never completed for marlin:kde-nvidia',
+        'last stage: Build failed. (wasm=812 MB)',
+        'engine died: [browser:log] !!! tbox failed: example engine reason']
+    assert errs[-1] == 'engine died during build: example underlying error'
+    text = '\n'.join(errs)
+    for noise in ('Instructions', 'Test info', 'Name:', '```', 'snapshot', 'heading'):
+        assert noise not in text
+
+
+def test_error_context_without_details_skips_the_boilerplate(tmp_path):
+    res = tmp_path / 'test-results'
+    res.mkdir()
+    (res / 'error-context.md').write_text(error_context())
+    r, out = run(tmp_path, res)
+    assert r.returncode == 0
+    errs = errors(out)
+    assert errs[0] == '# Page snapshot'
+    assert '- heading "TunaOS ISO Builder"' in errs
+
+
+def test_evidence_error_comes_first_and_both_sources_show(tmp_path):
+    res = tmp_path / 'test-results'
+    (res / 'case').mkdir(parents=True)
+    (res / 'case' / 'error-context.md').write_text(error_context('context head\n' + 'filler\n' * 30 + 'context end'))
+    name = 'failed-build-qual-evidence-cell-s1.json'
+    (res / name).write_text(json.dumps({'error': {'name': 'Error', 'message': BUILD_ERROR}}))
+    r, out = run(tmp_path, res)
+    assert r.returncode == 0
+    errs = errors(out)
+    assert errs[:4] == [
+        f'{name}: build never completed for marlin:kde-nvidia',
+        'last stage: Build failed. (wasm=812 MB)',
+        'engine died: [browser:log] !!! tbox failed: example engine reason',
+        'engine died during build: example underlying error']
+    assert errs[4] == 'Error: context head' and errs[-1] == 'context end'
 
 
 def _job(text, name):

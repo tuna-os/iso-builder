@@ -100,7 +100,9 @@ diagnostic run; its entry names the catalog status. Start with the second list.
 budgets.** The two engine bugs that once made this job mostly red (a layer
 fetch hang and the wasm32 4 GiB ceiling) are fixed
 ([tacklebox#156](https://github.com/tuna-os/tacklebox/issues/156)). The
-2026-12-21 sweep had both passing and failing cells.
+2026-12-22 sweep had 48 green cells, 26 gated cells and 5 new findings, whose
+causes are not known yet
+([docs/full-matrix-results.md](docs/full-matrix-results.md)).
 
 ## Concurrency is tuned, not boilerplate
 
