@@ -820,7 +820,11 @@ async function build(presetSink = null) {
     const withResult = typeof window.tboxBuildIsoWithResult === "function";
     const buildIso = withResult ? window.tboxBuildIsoWithResult : window.tboxBuildIso;
     const nativeBuild = buildIso === wasmNativeBuildIso || buildIso === wasmNativeBuildIsoWithResult;
-    if (nativeBuild && !wasmEngineDigest) {
+    // A custom image gets no TunaOS live overlay, so there is no overlay
+    // identity to record: with engineDigest present, even as an empty string,
+    // the engine must write a live-source receipt or refuse the build.
+    const wantReceipt = nativeBuild && req.customImage !== true;
+    if (wantReceipt && !wasmEngineDigest) {
       throw new Error("loaded WASM digest unavailable; refusing receipt-less browser build");
     }
     let writtenBytes = 0;
@@ -828,7 +832,7 @@ async function build(presetSink = null) {
       // engineDigest only ever names the module this page instantiated; a
       // replaced build function is not that module.
       { label, initrd, flatpaks, packages, extraRun, request: req,
-        ...(nativeBuild ? { engineDigest: wasmEngineDigest } : {}) },
+        ...(wantReceipt ? { engineDigest: wasmEngineDigest } : {}) },
       async (u8) => {
         if (!(u8 instanceof Uint8Array) || !Number.isSafeInteger(writtenBytes + u8.byteLength)) {
           throw new Error("invalid ISO sink byte count");

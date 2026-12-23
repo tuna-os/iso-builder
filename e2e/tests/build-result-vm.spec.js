@@ -127,6 +127,40 @@ test.describe("app result lifecycle VM", () => {
     expect(a.trace.calls).toBe(0);
     expect(a.trace.aborts).toBe(1);
   });
+  // syncOperationOptions can rebuild the request from the form, so both the
+  // operation's request and the next form request carry the flag.
+  function nativeApp(customImage, digest) {
+    const a = app();
+    a.op.request = { ...a.op.request, customImage };
+    a.c.nextRequest = { ...a.c.nextRequest, customImage };
+    a.c.wasmEngineDigest = digest;
+    a.c.wasmNativeBuildIsoWithResult = a.c.tboxBuildIsoWithResult;
+    return a;
+  }
+  test("requests no live-source receipt for a custom image", async () => {
+    const a = nativeApp(true, `sha256:${"c".repeat(64)}`);
+    await a.c.build();
+    expect(a.op.state).toBe("completed");
+    expect(a.trace.options).toHaveLength(1);
+    expect(a.trace.options[0].request.customImage).toBe(true);
+    expect(a.trace.options[0]).not.toHaveProperty("engineDigest");
+  });
+  test("does not refuse a custom image when the loaded WASM digest is missing", async () => {
+    const a = nativeApp(true, null);
+    await a.c.build();
+    expect(a.op.state).toBe("completed");
+    expect(a.trace.calls).toBe(1);
+    expect(a.trace.options[0]).not.toHaveProperty("engineDigest");
+  });
+  test("still passes the exact loaded WASM digest for a catalog image", async () => {
+    const digest = `sha256:${"d".repeat(64)}`;
+    const a = nativeApp(false, digest);
+    await a.c.build();
+    expect(a.op.state).toBe("completed");
+    expect(a.trace.options).toHaveLength(1);
+    expect(a.trace.options[0].request.customImage).toBe(false);
+    expect(a.trace.options[0].engineDigest).toBe(digest);
+  });
   test("never attributes the loaded WASM digest to a replaced build function", async () => {
     const a = app();
     a.c.wasmEngineDigest = `sha256:${"b".repeat(64)}`;
