@@ -77,7 +77,7 @@ sequenceDiagram
 | Path | Description |
 |------|-------------|
 | `app/public/` | Static web application assets. `tbox.wasm` is tacklebox compiled for `GOOS=js GOARCH=wasm`. |
-| `app/wrangler.jsonc` | Cloudflare Workers static-assets deployment configuration. Deployed to `iso.tunaos.org`. |
+| `app/wrangler.jsonc` | Cloudflare Workers static-assets configuration for `iso.tunaos.org`. Deployed only from tuna-os/escape-hatch. |
 | `worker/` | `cors-shim.js` — Cloudflare Worker shim (`relay.tunaos.org`) proxying GHCR + Flathub/package search APIs. |
 | `e2e/` | Playwright test suite driving the real WASM engine against live container registries. |
 | [`native/`](native/README.md) | Cross-platform desktop writer for creating and managing persistent multi-boot drives. |
@@ -273,25 +273,18 @@ for the drive-management lifecycle and safety model.
 
 ## Deploy
 
-```sh
-(cd app    && npm ci && npx --no-install wrangler deploy)   # Deploys Workers static assets (iso.tunaos.org)
-(cd worker && npm ci && npx --no-install wrangler deploy)   # Deploys to Workers (relay.tunaos.org)
-```
+This repository does not deploy. Production deploys of `iso.tunaos.org` and `relay.tunaos.org` come only from [`iso-builder-ci.yml`](https://github.com/tuna-os/escape-hatch/blob/main/.github/workflows/iso-builder-ci.yml) in tuna-os/escape-hatch, which holds the builder under `iso-builder/`. Do not deploy from a checkout of this repository, and do not re-run its old `deploy` jobs: that puts an older site and relay into production.
 
-`npm ci` installs the wrangler version locked in that directory's `package-lock.json`. Without it, `npx` downloads the newest wrangler from the npm registry and runs it with your Cloudflare token.
-
-*Note: You need `CLOUDFLARE_API_TOKEN` in your environment, with the Workers and Pages deployment scope.*
-
-Normally this is automatic: the `deploy` job in `.github/workflows/ci.yml` deploys both surfaces on every push to `main`. Its final step checks the app response, compares the served engine digest with the tested artifact, and checks relay `/healthz`. A failed check stops the run; rollback remains manual. For checks after a manual deploy and rollback steps, see [`runbooks/deploy-and-rollback.md`](runbooks/deploy-and-rollback.md).
+For deploy checks and rollback, see the [Escape Hatch runbook](https://github.com/tuna-os/escape-hatch/blob/main/iso-builder/runbooks/deploy-and-rollback.md).
 
 ---
 
 ## Updating the WASM Engine
 
 Update the tacklebox module pin in `native/go.mod` and its checksums in
-`native/go.sum`. CI resolves that pin to a full commit, builds the WASM,
-tests it, and deploys the same artifact. A source fix in tacklebox alone
-does not change the engine served by ISO Builder.
+`native/go.sum`. CI resolves that pin to a full commit, builds the WASM
+and tests it. This does not change the engine that `iso.tunaos.org` serves:
+tuna-os/escape-hatch builds and deploys that one (see [Deploy](#deploy)).
 
 For example, browser install run
 [`41270163456`](https://github.com/tuna-os/iso-builder/actions/runs/41270163456)

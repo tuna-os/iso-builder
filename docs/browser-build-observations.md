@@ -5,7 +5,7 @@ An older engine uses the numeric `tboxBuildIso` API.
 Its `tboxCurrentOperation.buildResult` stays `null`.
 `native/go.mod` pins the engine source; CI builds `tbox.wasm` from that pin
 and pairs it with the compiler's `wasm_exec.js`.
-The e2e and deployment jobs use that same artifact.
+The e2e job uses that same artifact.
 Keep generated binaries out of this repository.
 
 The consumer calls the result API once.
