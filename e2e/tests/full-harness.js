@@ -18,16 +18,19 @@ function buildFailedSignature(sig) {
   return FAILED_STAGE.test(String(sig || "").split("|")[0]);
 }
 
-// Pure: the inspect and build waits for one target. A target outside the
-// catalog downloads and unpacks during inspect, a catalog target after the
-// build click, so each kind has its own split of the same total. The general
-// TBOX_E2E_WAIT_MS and TBOX_E2E_BUILD_WAIT_MS, when set, win for both kinds;
-// the caller has already read them into `catalog`.
-function phaseBudgets({ cataloged, env, catalog, uncataloged }) {
-  return {
-    inspectMs: cataloged || env.TBOX_E2E_WAIT_MS ? catalog.inspectMs : uncataloged.inspectMs,
-    buildMs: cataloged || env.TBOX_E2E_BUILD_WAIT_MS ? catalog.buildMs : uncataloged.buildMs,
-  };
+// Inspect and build share this total. It is not a bigger overall budget: it is
+// the sum of the former fixed 20 + 70 min split, under the same per-test cap.
+const SHARED_WAIT_MS = 5_400_000;
+
+// Pure: how long the build may take after an inspect of `inspectMs`. Pull and
+// unpack happen in one phase or the other (see builder.spec.js), so the build
+// gets what is left of the total, but no more than its own limit `buildMs`.
+// With an explicit TBOX_E2E_WAIT_MS or TBOX_E2E_BUILD_WAIT_MS the caller sets
+// the split, and `buildMs` applies as given. At least 1 ms, because Playwright
+// reads a timeout of 0 as "no timeout".
+function buildWaitMs({ inspectMs, buildMs, env }) {
+  if (env.TBOX_E2E_WAIT_MS || env.TBOX_E2E_BUILD_WAIT_MS) return buildMs;
+  return Math.max(1, Math.min(buildMs, Math.floor(SHARED_WAIT_MS - inspectMs)));
 }
 
 // Pure: says that a phase ran out of time, as opposed to stalled or crashed.
@@ -37,4 +40,4 @@ function timeLimitNote({ what, limitMs, sig, sinceMovedMs }) {
     `progress last moved ${Math.round(sinceMovedMs / 1000)} s ago; stage was at "${sig}"`;
 }
 
-module.exports = { removeSavePicker, buildFailedSignature, phaseBudgets, timeLimitNote };
+module.exports = { removeSavePicker, buildFailedSignature, SHARED_WAIT_MS, buildWaitMs, timeLimitNote };

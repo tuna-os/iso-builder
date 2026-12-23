@@ -317,25 +317,30 @@ def test_diagnostics_exclude_sockets():
 
 # --- the guest check ends before its step cap ---------------------------------
 
-@pytest.mark.skipif(shutil.which('just') is None, reason='just not installed')
-@pytest.mark.parametrize('qualify', ['true', 'false'])
-def test_guest_check_passes_a_deadline_inside_the_step_cap(tmp_path, qualify):
+def run_guest_recipe(tmp_path, qualify, harness_script):
     """Run the real recipe with stubbed sudo/iso-e2e.sh; sudo drops the caller's environment, as in CI."""
     bins = tmp_path / 'bin'
     bins.mkdir()
     harness = tmp_path / 'harness/scripts/iso-e2e.sh'
     harness.parent.mkdir(parents=True)
-    harness.write_text(f'#!/bin/sh\nenv > {tmp_path}/env.txt\necho "$@" > {tmp_path}/args.txt\n')
+    harness.write_text(harness_script)
     harness.chmod(0o755)
     (bins / 'sudo').write_text('#!/bin/sh\ncase "$1" in apt-get|tee|udevadm) cat >/dev/null </dev/null; exit 0;; esac\n'
                                'exec env -i PATH="$PATH" "$@"\n')
     (bins / 'sudo').chmod(0o755)
     (tmp_path / 'a.iso').touch()
+    return subprocess.run(['just', 'full-guest-verify'], cwd=ROOT, text=True, capture_output=True,
+                          env={**os.environ, 'PATH': f'{bins}:{os.environ["PATH"]}', 'SLUG': 'a', 'QUALIFY': qualify,
+                               'RUNNER_TEMP': str(tmp_path), 'GITHUB_WORKSPACE': str(tmp_path),
+                               'TBOX_E2E_IMAGE': 'org/image:tag'})
+
+
+@pytest.mark.skipif(shutil.which('just') is None, reason='just not installed')
+@pytest.mark.parametrize('qualify', ['true', 'false'])
+def test_guest_check_passes_a_deadline_inside_the_step_cap(tmp_path, qualify):
     before = int(subprocess.check_output(['date', '+%s']))
-    r = subprocess.run(['just', 'full-guest-verify'], cwd=ROOT, text=True, capture_output=True,
-                       env={**os.environ, 'PATH': f'{bins}:{os.environ["PATH"]}', 'SLUG': 'a', 'QUALIFY': qualify,
-                            'RUNNER_TEMP': str(tmp_path), 'GITHUB_WORKSPACE': str(tmp_path),
-                            'TBOX_E2E_IMAGE': 'org/image:tag'})
+    r = run_guest_recipe(tmp_path, qualify,
+                         f'#!/bin/sh\nenv > {tmp_path}/env.txt\necho "$@" > {tmp_path}/args.txt\n')
     assert r.returncode == 0, r.stderr
     after = int(subprocess.check_output(['date', '+%s']))
     seen = dict(line.split('=', 1) for line in (tmp_path / 'env.txt').read_text().splitlines() if '=' in line)
@@ -352,3 +357,24 @@ def test_guest_check_passes_a_deadline_inside_the_step_cap(tmp_path, qualify):
     # The deadline is taken first, so package installation counts against it.
     body = recipe('full-guest-verify')
     assert body.index('deadline=') < body.index('apt-get')
+
+
+@pytest.mark.skipif(shutil.which('just') is None, reason='just not installed')
+@pytest.mark.parametrize('qualify', ['true', 'false'])
+def test_guest_check_saves_the_harness_output_and_keeps_its_exit_code(tmp_path, qualify):
+    """#126: the failure summary reads this log; tee must not hide the harness's own exit code."""
+    r = run_guest_recipe(tmp_path, qualify, '#!/bin/sh\necho to-stdout\necho "ERROR: to-stderr" >&2\nexit 2\n')
+    assert r.returncode == 2
+    assert (tmp_path / 'guest-verify-a.log').read_text().splitlines() == ['to-stdout', 'ERROR: to-stderr']
+    assert 'to-stdout' in r.stdout and 'ERROR: to-stderr' in r.stdout
+    assert 'completed successfully' not in r.stdout
+
+
+def test_harness_watchdog_does_not_hold_the_output_pipe_open():
+    """Killing the watchdog leaves its sleep running; holding stdout, it would keep tee waiting for 22 minutes."""
+    text = (ROOT / 'harness/scripts/iso-e2e.sh').read_text()
+    start = text.index('\nWATCHDOG_PID=""\n')
+    block = text[start:text.index('\nfi\n', start) + 4]
+    script = f'E2E_WALL_CLOCK_LIMIT=20\n{block}\nsleep 0.5\nkill "$WATCHDOG_PID"\nexit 2\n'
+    r = subprocess.run(['bash', '-c', script], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 2

@@ -1382,7 +1382,10 @@ dump_hang_diagnosis() {
 WATCHDOG_PID=""
 if [[ "$E2E_WALL_CLOCK_LIMIT" -gt 0 ]]; then
 	(
-		sleep "$E2E_WALL_CLOCK_LIMIT"
+		# cleanup_vm kills this subshell but not its sleep. Without the redirect
+		# the orphan holds our stdout, and a caller piping us into tee waits
+		# for the rest of the limit after we have exited.
+		sleep "$E2E_WALL_CLOCK_LIMIT" >/dev/null 2>&1
 		echo "ERROR: iso-e2e.sh exceeded its ${E2E_WALL_CLOCK_LIMIT}s wall-clock limit — terminating" >&2
 		# Both destinations on purpose: stderr reaches the job log, and the
 		# evidence log reaches the uploaded artifact. The job log is the one

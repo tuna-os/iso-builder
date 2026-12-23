@@ -8,11 +8,14 @@ import argparse
 import glob
 import json
 import os
+import re
 import shutil
 import sys
 
 MAX_LINES = 12
 MAX_WIDTH = 200
+# A workflow command prefix; printed again, the runner would act on it.
+COMMAND = re.compile(r'^\s*(?:::(?:error|warning)\b.*?::\s*)+')
 
 
 def _trim(s):
@@ -77,6 +80,17 @@ def _context_lines(lines):
     return _non_blank(details) or _non_blank(rest)
 
 
+def _guest_lines(temp, slug):
+    """(error lines, all lines) of the guest harness log that the justfile saves."""
+    try:
+        with open(os.path.join(temp, f'guest-verify-{slug}.log'), errors='replace') as f:
+            raw = f.read().splitlines()
+    except Exception:
+        return [], []
+    errors = [x for x in raw if 'ERROR:' in x or '::error' in x]
+    return tuple(_non_blank(COMMAND.sub('', x) for x in lines) for lines in (errors, raw))
+
+
 def _non_blank(lines):
     return [x for x in map(_trim, lines) if x]
 
@@ -99,11 +113,17 @@ def _excerpt(block, limit):
     return block[:limit - 1] + block[-1:]
 
 
-def _error_lines(results, limit):
+def _error_lines(results, temp, slug, limit):
     out = []
     try:
-        sources = [_evidence_errors(results), _context_errors(results)]
-        for blocks, quota in zip(sources, _share([sum(map(len, s)) for s in sources], limit)):
+        guest_errors, guest_all = _guest_lines(temp, slug) if temp else ([], [])
+        guest = guest_errors or guest_all[-limit:]
+        sources = [_evidence_errors(results), _context_errors(results), [guest]]
+        quotas = _share([sum(map(len, s)) for s in sources], limit)
+        if not guest_errors:
+            # No error to lead with: the end of the log says the most.
+            sources[2] = [guest[len(guest) - quotas[2]:]]
+        for blocks, quota in zip(sources, quotas):
             for block, n in zip(blocks, _share([len(b) for b in blocks], quota)):
                 out.extend(_excerpt(block, n))
     except Exception:
@@ -135,7 +155,7 @@ def build(args, env):
                 pass
     lines.append('ISO: ' + ('; '.join(isos) if isos else 'none on disk'))
     lines.append(f'free: / {_free("/")}; RUNNER_TEMP {_free(temp) if temp else "unset"}')
-    errs = _error_lines(args.results, MAX_LINES - len(lines) - 1)
+    errs = _error_lines(args.results, temp, args.slug, MAX_LINES - len(lines) - 1)
     lines.append('errors: ' + ('' if errs else f'none found under {args.results}'))
     lines.extend(errs)
     return [_trim(x) for x in lines][:MAX_LINES]

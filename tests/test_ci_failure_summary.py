@@ -141,6 +141,47 @@ def test_evidence_error_comes_first_and_both_sources_show(tmp_path):
     assert errs[4] == 'Error: context head' and errs[-1] == 'context end'
 
 
+def guest_log(tmp, text):
+    (tmp / 'temp').mkdir()
+    (tmp / 'temp' / 'guest-verify-cell.log').write_text(text)
+
+
+def test_guest_log_error_lines_are_shown_without_workflow_commands(tmp_path):
+    guest_log(tmp_path, '\n'.join([
+        '==> Booting the ISO', 'ERROR: readiness marker not seen within 900s', 'noise ' * 100,
+        '::error title=Guest: blank::the screen stayed black', '  ::error::indented',
+        '::warning::ERROR: from a warning', 'last line', '']))
+    r, out = run(tmp_path, tmp_path / 'nope')
+    assert r.returncode == 0
+    assert errors(out) == ['ERROR: readiness marker not seen within 900s', 'the screen stayed black',
+                           'indented', 'ERROR: from a warning']
+
+
+def test_guest_log_without_an_error_shows_its_last_lines(tmp_path):
+    guest_log(tmp_path, '\n'.join([*(f'line {n} ' + 'z' * 300 for n in range(40)), '', '::warning::the end', '', '']))
+    r, out = run(tmp_path, tmp_path / 'nope')
+    assert r.returncode == 0
+    errs = errors(out)
+    assert [e.split()[1] for e in errs[:-1]] == [str(n) for n in range(40 - len(errs) + 1, 40)]
+    assert len(errs) > 1 and errs[-1] == 'the end'
+
+
+def test_many_guest_errors_keep_the_limits_and_the_last_one(tmp_path):
+    guest_log(tmp_path, '\n'.join(f'ERROR: number {n} ' + 'z' * 300 for n in range(40)))
+    r, out = run(tmp_path, tmp_path / 'nope')
+    assert r.returncode == 0
+    errs = errors(out)
+    assert errs[0].startswith('ERROR: number 0 ') and errs[-1].startswith('ERROR: number 39 ')
+
+
+def test_without_a_guest_log_the_output_is_unchanged(tmp_path):
+    (tmp_path / 'temp').mkdir()
+    (tmp_path / 'temp' / 'guest-verify-other.log').write_text('ERROR: another cell\n')
+    r, out = run(tmp_path, tmp_path / 'nope')
+    assert r.returncode == 0
+    assert out.read_text().splitlines()[-1] == f'errors: none found under {tmp_path / "nope"}'
+
+
 def _job(text, name):
     start = text.index(f'\n  {name}:\n')
     nxt = text.find('\n  worker-test:', start) if name == 'full-matrix' else text.find('\n  full-matrix:', start)
