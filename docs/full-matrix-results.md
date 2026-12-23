@@ -62,7 +62,8 @@ encrypted install or a reboot. Why they passed this time is not established.
   directs niri cells to `runner=karnataka-gpu`, because the hosted runners have
   no GPU, so the next measurement belongs there. The missing GPU is a likely
   explanation, not a proven one: `bonito:niri` passed on the hosted runner in
-  the sweep.
+  the sweep. `marlin:niri` passed later: see the
+  [follow-up run](#follow-up-run-of-2-findings).
 - `ublue-os/aurora:stable`: red. The browser build reached the fixed 20-minute
   inspect limit at `Downloading the system (part 221 of 256)`. The 5-minute stall
   watchdog had not fired, so the evidence points to slow progress, not a dead
@@ -76,6 +77,44 @@ encrypted install or a reboot. Why they passed this time is not established.
   because `/sysroot` did not mount, so the run reached no LUKS install or reboot.
   The cause of the mount failure is not established
   ([#822](https://github.com/tuna-os/iso-builder/issues/822)).
+
+## Follow-up run of 2 findings
+
+- Date (UTC): 2026-12-23
+- Run: [51331332397](https://github.com/tuna-os/iso-builder/actions/runs/51331332397) (`workflow_dispatch` on `main`)
+- Green: 1. Red: 1.
+
+This run does not change the sweep's table or totals, which describe the sweep
+only.
+
+- `marlin:niri`: green. This proves a browser build and a live boot only, not an
+  encrypted install or a reboot. Why it passed this time is not established.
+- `projectbluefin/dakota:stable`: red. The browser build passed (9.5 GiB ISO).
+  The guest step failed with `ERROR: readiness marker not seen within 900s`. The
+  log shows `Failed to mount sysroot.mount - /sysroot` and then
+  `Dependency failed for bootc-root-setup.service`. This is the same `/sysroot`
+  symptom as in run
+  [51315999770](https://github.com/tuna-os/iso-builder/actions/runs/51315999770).
+  The cause is still not established
+  ([#822](https://github.com/tuna-os/iso-builder/issues/822)). The run started
+  before [#830](https://github.com/tuna-os/iso-builder/pull/830) merged, so its
+  failure summary has no `serial:` lines. The next run of this cell should show
+  them.
+
+## What is still open
+
+- Of the 5 findings, 3 have since passed a browser build and a live boot:
+  `yellowfin:gnome-nvidia`, `marlin:kde-nvidia` and `marlin:niri`.
+- 2 are still open: `projectbluefin/dakota:stable`
+  ([#822](https://github.com/tuna-os/iso-builder/issues/822)) and
+  `ublue-os/aurora:stable`
+  ([#823](https://github.com/tuna-os/iso-builder/issues/823)). For aurora, no
+  run recorded in this file has measured the longer inspect limit.
+- The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a
+  qualification receipt. This is not a pass and not an approved exception.
+- These runs did not measure encrypted install and reboot for any of the 77
+  TunaOS editions. Only a `strict_roundtrip_test` run with
+  `strict_install_mode=both` measures it, one edition per run.
 
 ## Gated by the catalog
 
