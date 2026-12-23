@@ -5,6 +5,7 @@ Run with `python3 -I`. Writes at most 12 lines to --out and appends them to
 $GITHUB_STEP_SUMMARY. Never fails: every error is swallowed and the exit is 0.
 """
 import argparse
+import collections
 import glob
 import json
 import os
@@ -16,7 +17,6 @@ MAX_LINES = 12
 MAX_WIDTH = 200
 # A workflow command prefix; printed again, the runner would act on it.
 COMMAND = re.compile(r'^\s*(?:::(?:error|warning)\b.*?::\s*)+')
-GUEST_STEPS = ('verify-guest', 'strict-guest')
 # Terminal escapes in the guest serial log: OSC and other strings, CSI, the rest.
 ANSI = re.compile(r'\x1b[\]PX^_][^\x07\x1b\n]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[ -/]*[0-~]')
 CONTROL = re.compile(r'[\x00-\x08\x0b-\x1f\x7f]')
@@ -108,38 +108,55 @@ def _guest_lines(temp, slug):
     return tuple(_non_blank(COMMAND.sub('', x) for x in lines) for lines in (errors, raw))
 
 
+def _serial_path(output):
+    """The console of the last boot in a verify-guest harness --output directory.
+
+    After the install, iso-e2e.sh --luks truncates serial.log and the encrypted
+    boot's console goes to installed-serial.log instead.
+    """
+    live, installed = (os.path.join(output, n) for n in ('serial.log', 'installed-serial.log'))
+    try:
+        if os.path.getsize(live) == 0 and os.path.getsize(installed) > 0:
+            return installed
+    except OSError:
+        pass
+    return live
+
+
 def _serial_lines(path):
-    """(likely causes, all selected lines, all lines) of the guest serial log.
+    """(likely causes, all selected lines, last lines) of the guest serial log.
 
     None when the log is missing or unreadable.
     """
+    causes, selected, seen = [], [], set()
+    tail = collections.deque(maxlen=MAX_LINES)
     try:
-        with open(path, errors='replace', newline='') as f:
-            text = f.read()
+        with open(path, errors='replace', newline='\n') as f:
+            for line in f:
+                # `##[` starts a workflow command anywhere in a line.
+                line = CONTROL.sub('', ANSI.sub('', line.rstrip('\n'))).replace('##[', '# #[')
+                if not line.strip():
+                    continue
+                tail.append(line)
+                cause = not SYSTEMD_UNIT.search(line) and any(c.search(line) for c in CAUSES)
+                key = REPEAT.sub('', line).strip()
+                if key in seen or not (cause or CONSEQUENCES.search(line)):
+                    continue
+                seen.add(key)
+                selected.append(line)
+                if cause:
+                    causes.append(line)
     except Exception:
         return None
-    # `##[` starts a workflow command anywhere in a line.
-    text = CONTROL.sub('', ANSI.sub('', text)).replace('##[', '# #[')
-    raw = [x for x in text.split('\n') if x.strip()]
-    causes, selected, seen = [], [], set()
-    for line in raw:
-        cause = not SYSTEMD_UNIT.search(line) and any(c.search(line) for c in CAUSES)
-        key = REPEAT.sub('', line).strip()
-        if key in seen or not (cause or CONSEQUENCES.search(line)):
-            continue
-        seen.add(key)
-        selected.append(line)
-        if cause:
-            causes.append(line)
-    return tuple(_non_blank(f'serial: {x}' for x in lines) for lines in (causes, selected, raw))
+    return tuple(_non_blank(f'serial: {x}' for x in lines) for lines in (causes, selected, tail))
 
 
 def _serial_excerpt(serial, limit):
-    causes, selected, raw = serial
-    if not raw:
+    causes, selected, tail = serial
+    if not tail:
         return ['serial: log is empty'][:limit]
     if not selected:
-        return raw[max(0, len(raw) - limit):]
+        return tail[max(0, len(tail) - limit):]
     if len(selected) <= limit:
         return selected
     rest = [x for x in selected if x not in causes]
@@ -215,9 +232,11 @@ def build(args, env):
     lines.append('ISO: ' + ('; '.join(isos) if isos else 'none on disk'))
     lines.append(f'free: / {_free("/")}; RUNNER_TEMP {_free(temp) if temp else "unset"}')
     serial_path = None
-    if any(n in GUEST_STEPS and o == 'failure' for n, o in args.step_pairs):
+    # Not strict-guest: that harness keeps one log per mode and boot, under other
+    # names, and a diagnostic run writes them to another directory.
+    if ('verify-guest', 'failure') in args.step_pairs:
         # The harness --output directory in the justfile.
-        serial_path = args.serial or os.path.join(f'luks-verify-{args.slug}', 'serial.log')
+        serial_path = args.serial or _serial_path(f'luks-verify-{args.slug}')
     errs = _error_lines(args.results, temp, args.slug, MAX_LINES - len(lines) - 1, serial_path)
     lines.append('errors: ' + ('' if errs else f'none found under {args.results}'))
     lines.extend(errs)
@@ -230,7 +249,8 @@ def main(argv=None):
         ap.add_argument('--slug', required=True)
         ap.add_argument('--out', required=True)
         ap.add_argument('--results', default='e2e/test-results')
-        ap.add_argument('--serial', help='guest serial log (default: luks-verify-<slug>/serial.log)')
+        ap.add_argument('--serial',
+                        help='serial log to read when verify-guest failed (default: the last boot in luks-verify-<slug>/)')
         ap.add_argument('--step', action='append', default=[], metavar='NAME=OUTCOME',
                         help='step outcome in job order, repeatable')
         args = ap.parse_args(argv)

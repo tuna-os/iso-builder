@@ -187,7 +187,7 @@ SYSROOT_FAILED = ('[\x1b[0;1;31mFAILED\x1b[0m] Failed to mount '
 NOT_READY = 'ERROR: readiness marker not seen within 900s'
 
 
-def run_serial(tmp, serial, guest=NOT_READY, outcome='failure', extra=()):
+def run_serial(tmp, serial, guest=NOT_READY, outcome='failure', extra=(), step='verify-guest'):
     """Run in tmp, with the serial log at the harness's default output path."""
     if guest is not None:
         guest_log(tmp, guest + '\n')
@@ -197,7 +197,7 @@ def run_serial(tmp, serial, guest=NOT_READY, outcome='failure', extra=()):
     out = tmp / 'summary.txt'
     r = subprocess.run([sys.executable, '-I', str(SCRIPT), '--slug', 'cell', '--out', str(out),
                         '--results', 'nope', '--step', 'browser-build=success',
-                        '--step', f'verify-guest={outcome}', *extra], cwd=tmp,
+                        '--step', f'{step}={outcome}', *extra], cwd=tmp,
                        env={'RUNNER_TEMP': str(tmp / 'temp'), 'PATH': '/usr/bin:/bin'},
                        capture_output=True, text=True)
     assert r.returncode == 0 and r.stderr == ''
@@ -260,6 +260,39 @@ def test_missing_or_unreadable_serial_log_leaves_the_output_unchanged(tmp_path):
 
 def test_serial_is_read_only_when_the_guest_step_failed(tmp_path):
     assert errors(run_serial(tmp_path, SYSROOT_FAILED, outcome='skipped')) == [NOT_READY]
+
+
+def test_strict_guest_failure_does_not_read_the_rotated_serial_log(tmp_path):
+    # The strict harness moves each boot's console to strict-<mode>-*-serial.log
+    # and truncates serial.log; a diagnostic run writes to luks-verify-<slug>-diag.
+    diag = tmp_path / 'luks-verify-cell-diag'
+    diag.mkdir()
+    (diag / 'serial.log').write_text('Kernel panic - not syncing\n')
+    out = run_serial(tmp_path, '', step='strict-guest')
+    assert errors(out) == [NOT_READY]
+    (tmp_path / 'luks-verify-cell' / 'serial.log').write_text('Kernel panic - stale leg\n')
+    assert errors(run_serial(tmp_path, None, guest=None, step='strict-guest')) == [NOT_READY]
+
+
+def test_installed_boot_failure_reads_the_installed_serial_log(tmp_path):
+    # After the install, --luks truncates serial.log and the encrypted boot's
+    # console goes to installed-serial.log.
+    unlock = 'ERROR: encrypted disk did not unlock with the passphrase / reach login'
+    run_serial(tmp_path, '', guest=unlock)
+    (tmp_path / 'luks-verify-cell' / 'live-serial.log').write_text('Kernel panic - live boot\n')
+    installed = tmp_path / 'luks-verify-cell' / 'installed-serial.log'
+    installed.write_text(SYSROOT_FAILED + '\n')
+    assert errors(run_serial(tmp_path, None, guest=None)) == [
+        unlock, 'serial: [FAILED] Failed to mount sysroot.mount - /sysroot.']
+    installed.write_text('')
+    assert errors(run_serial(tmp_path, None, guest=None)) == [unlock, 'serial: log is empty']
+
+
+def test_live_serial_log_wins_while_it_has_content(tmp_path):
+    run_serial(tmp_path, SYSROOT_FAILED)
+    (tmp_path / 'luks-verify-cell' / 'installed-serial.log').write_text('Kernel panic - other boot\n')
+    assert errors(run_serial(tmp_path, None, guest=None)) == [
+        NOT_READY, 'serial: [FAILED] Failed to mount sysroot.mount - /sysroot.']
 
 
 def test_serial_argument_overrides_the_default_path(tmp_path):
