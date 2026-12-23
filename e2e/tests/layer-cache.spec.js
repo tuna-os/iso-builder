@@ -280,4 +280,38 @@ test.describe("layer cache", () => {
     const got = await engineFetch(page, l.digest);
     expect(got).toEqual({ status: 200, length: l.buf.length, hex: hexOf(l.buf) });
   });
+
+  // Chromium reports at most 10 GiB free, whatever the disk holds. Against
+  // that number an image over ~2.4 GB compressed never "fit", so the engine
+  // read the network directly and stalled (#822).
+  const GIB = 2 ** 30;
+  const bigManifest = () => {
+    const m = JSON.parse(MANIFEST);
+    m.layers.push({ mediaType: m.layers[0].mediaType, digest: "sha256:" + "f".repeat(64), size: 3 * GIB });
+    return JSON.stringify(m);
+  };
+  const reportFree = (page, free) => page.evaluate((free) => {
+    navigator.storage.estimate = async () => ({ usage: 4096, quota: 4096 + free });
+  }, free);
+
+  test("a capped free-space report does not turn the cache off for a large image", async ({ page }) => {
+    const stats = await stubRegistry(page, { manifests: { big: bigManifest() } });
+    await page.route(/\/blobs\/sha256:f{64}/, (route) => route.abort());
+    await reportFree(page, 10 * GIB);
+    await resolveManifest(page, "big");
+    await expect(page.locator("#log")).toContainText(/layer cache: (0\/7 layers on disk|not enough storage)/);
+    await expect(page.locator("#log")).not.toContainText("not enough storage");
+    // Every real layer is prefetched before the engine asks for it.
+    await expect.poll(() => new Set(stats.ranges.map((r) => r.digest)).size).toBe(LAYERS.length);
+  });
+
+  for (const gib of [5, 12]) {
+    test(`an uncapped report of ${gib} GiB that is too small still downloads uncached`, async ({ page }) => {
+      const stats = await stubRegistry(page, { manifests: { big: bigManifest() } });
+      await reportFree(page, gib * GIB);
+      await resolveManifest(page, "big");
+      await expect(page.locator("#log")).toContainText("not enough storage");
+      expect(stats.blobHits).toBe(0);
+    });
+  }
 });

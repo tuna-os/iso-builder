@@ -52,6 +52,11 @@
   // 3–4× the compressed image (see checkStorageQuota in app.js). The cache
   // only takes the space that is left after that.
   const ARENA_FACTOR = 3.5;
+  // Chromium reports a quota of usage + 10 GiB on any disk with more free than
+  // that, to hide the disk's size. Exactly 10 GiB free therefore means "at
+  // least 10 GiB", not "10 GiB". Read as a limit, it turned the cache off for
+  // every image over ~2.4 GB compressed (#822).
+  const REPORTED_FREE_CAP = 10 * 2 ** 30;
 
   const BLOB_RE = /\/v2\/.+\/blobs\/sha256:([0-9a-f]{64})(?:[?#]|$)/;
   const MANIFEST_RE = /\/v2\/.+\/manifests\/[^/?#]+(?:[?#]|$)/;
@@ -476,12 +481,14 @@
   }
 
   // makeRoom evicts least-recently-used layers outside keep until need bytes
-  // are free. It reports whether that worked.
+  // are free. It reports whether that worked, or may have: the browser does not
+  // say how much is free above its cap.
   async function makeRoom(dir, need, keep) {
     if (!navigator.storage?.estimate) return true;
     const { quota, usage } = await navigator.storage.estimate();
     let free = quota - usage;
     if (free >= need) return true;
+    const capped = free === REPORTED_FREE_CAP;
     const old = [];
     for await (const [name, h] of dir.entries()) {
       if (h.kind !== "directory" || keep.has(name)) continue;
@@ -498,7 +505,7 @@
       free += o.size;
       say(`layer cache: evicted ${o.name.slice(0, 12)} (${gb(o.size)})`);
     }
-    return free >= need;
+    return capped || free >= need;
   }
 
   let prefetchEnabled = true;
