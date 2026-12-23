@@ -27,30 +27,85 @@ def _free(path):
         return 'unknown'
 
 
+def _evidence_errors(results):
+    """One list of non-blank lines per evidence JSON that records an error."""
+    blocks = []
+    paths = glob.glob(os.path.join(results, '**', '*qual-evidence-*.json'), recursive=True)
+    for path in sorted(paths, key=lambda p: (not os.path.basename(p).startswith('failed-build-'), p)):
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            err = data.get('error')
+            fail = data.get('failure') or (err.get('message') if isinstance(err, dict) else err)
+        except Exception:
+            continue
+        if fail:
+            blocks.append(_non_blank(f'{os.path.basename(path)}: {fail}'.splitlines()))
+    return blocks
+
+
+def _context_errors(results):
+    """One list of non-blank lines per Playwright error-context.md."""
+    blocks = []
+    for path in sorted(glob.glob(os.path.join(results, '**', 'error-context.md'), recursive=True)):
+        try:
+            with open(path, errors='replace') as f:
+                blocks.append(_context_lines(f.read().splitlines()))
+        except Exception:
+            continue
+    return [b for b in blocks if b]
+
+
+def _context_lines(lines):
+    """The text under `# Error details`, or all but the boilerplate sections."""
+    details, rest = [], []
+    section, fence = '', None
+    for line in lines:
+        if line.startswith('```'):
+            # The message is in a bare fence; a ```yaml one holds a page snapshot.
+            fence = line[3:].strip() if fence is None else None
+            continue
+        if fence is None and line.startswith('# '):
+            section = line[2:].strip()
+            if section == 'Error details':
+                continue
+        if section == 'Error details':
+            if not fence:
+                details.append(line)
+        elif section not in ('Instructions', 'Test info'):
+            rest.append(line)
+    return _non_blank(details) or _non_blank(rest)
+
+
+def _non_blank(lines):
+    return [x for x in map(_trim, lines) if x]
+
+
+def _share(sizes, limit):
+    """Deal `limit` lines out in turn, so that no block uses up all of them."""
+    quotas = [0] * len(sizes)
+    while limit > 0 and quotas != sizes:
+        for i, size in enumerate(sizes):
+            if quotas[i] < size and limit > 0:
+                quotas[i] += 1
+                limit -= 1
+    return quotas
+
+
+def _excerpt(block, limit):
+    """The first lines and the last one, which holds the underlying error."""
+    if len(block) <= limit or limit < 2:
+        return block[:limit]
+    return block[:limit - 1] + block[-1:]
+
+
 def _error_lines(results, limit):
     out = []
     try:
-        for md in sorted(glob.glob(os.path.join(results, '**', 'error-context.md'), recursive=True)):
-            with open(md, errors='replace') as f:
-                for line in f:
-                    if line.strip():
-                        out.append(_trim(line))
-                        if len(out) >= limit:
-                            return out
-        for js in sorted(glob.glob(os.path.join(results, '**', '*qual-evidence-*.json'), recursive=True)):
-            try:
-                with open(js) as f:
-                    data = json.load(f)
-                fail = None
-                if isinstance(data, dict):
-                    err = data.get('error')
-                    fail = data.get('failure') or (err.get('message') if isinstance(err, dict) else err)
-            except Exception:
-                continue
-            if fail:
-                out.append(_trim(f'{os.path.basename(js)}: {fail}'))
-                if len(out) >= limit:
-                    return out
+        sources = [_evidence_errors(results), _context_errors(results)]
+        for blocks, quota in zip(sources, _share([sum(map(len, s)) for s in sources], limit)):
+            for block, n in zip(blocks, _share([len(b) for b in blocks], quota)):
+                out.extend(_excerpt(block, n))
     except Exception:
         pass
     return out
