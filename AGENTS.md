@@ -82,7 +82,9 @@ proves more, but not the same thing for each cell:
   is advisory. A green cell does not prove an encrypted install or a reboot.
   Only `strict_roundtrip_test` with `strict_install_mode=both` proves those.
 - **The two reference cells (`bluefin-dakota`, `aurora-stable`)**: a green cell
-  also proves a LUKS install and a reboot of the installed system.
+  also proves a LUKS install and a reboot of the installed system. These cells
+  are outside the catalog, so they spend their download and unpack in the
+  inspect phase, not after the build click.
 
 The `full-matrix-report` job joins all cells of a sweep into one dated table in
 its step summary, its log and the `full-matrix-report-*` artifact. It also runs
