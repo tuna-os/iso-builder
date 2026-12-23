@@ -265,6 +265,10 @@ full-guest-verify:
       sudo udevadm trigger --name-match=kvm || true
     fi
 
+    # scripts/ci-failure-summary.py shows this log's errors (#126). pipefail
+    # keeps the harness's exit code through tee.
+    guest_log="${RUNNER_TEMP}/guest-verify-${SLUG}.log"
+
     # Qualification targets boot as a user's medium would (--published:
     # readiness by pixels, no sshd). The strict offline-GUI contract needs
     # the measured inputs only full-guest-verify-strict prepares; started
@@ -280,13 +284,13 @@ full-guest-verify:
       # the deadline's TERM only after the walkthrough returns, so bound both.
       sudo env -u TBOX_E2E_IMAGE E2E_WALL_CLOCK_DEADLINE="$deadline" TUNAOS_WALKTHROUGH_INSTALL_TIMEOUT=600 "${GITHUB_WORKSPACE}/harness/scripts/iso-e2e.sh" "$ISO" --published \
         --output "luks-verify-${SLUG}" \
-        --timeout 900
+        --timeout 900 2>&1 | tee "$guest_log"
     else
       echo "Running LUKS installation and reboot verification..."
       sudo TBOX_E2E_IMAGE="$TBOX_E2E_IMAGE" E2E_WALL_CLOCK_DEADLINE="$deadline" \
         "${GITHUB_WORKSPACE}/harness/scripts/iso-e2e.sh" "$ISO" --luks \
         --output "luks-verify-${SLUG}" \
-        --timeout 900
+        --timeout 900 2>&1 | tee "$guest_log"
     fi
 
     echo "Guest verification completed successfully!"

@@ -41,6 +41,32 @@ likely one.
   is likely here but not proven
   ([#823](https://github.com/tuna-os/iso-builder/issues/823)).
 
+## Re-run of the 5 findings
+
+- Date (UTC): 2026-12-23
+- Run: [51269643000](https://github.com/tuna-os/iso-builder/actions/runs/51269643000) (`workflow_dispatch` on `main`)
+- Green: 2. Red: 3.
+
+This run does not change the sweep's table or totals, which describe the sweep
+only. The two green cells prove a browser build and a live boot, not an
+encrypted install or a reboot. Why they passed this time is not established.
+
+- `marlin:kde-nvidia`: green.
+- `yellowfin:gnome-nvidia`: green.
+- `marlin:niri`: red. The browser build passed (12.1 GiB ISO); the guest check
+  failed again with exit code 2. The [README](../README.md#where-the-guest-runs-runner)
+  directs niri cells to `runner=karnataka-gpu`, because the hosted runners have
+  no GPU, so the next measurement belongs there. The missing GPU is a likely
+  explanation, not a proven one: `bonito:niri` passed on the hosted runner in
+  the sweep.
+- `ublue-os/aurora:stable`: red. The browser build reached the fixed 20-minute
+  inspect limit at `Downloading the system (part 221 of 256)`. The 5-minute stall
+  watchdog had not fired, so the evidence points to slow progress, not a dead
+  engine. Inspect may now take 40 minutes, within the same 90-minute total for
+  inspect and build. No run has measured that change yet.
+- `projectbluefin/dakota:stable`: red. It failed again; the cause is not
+  established.
+
 ## Gated by the catalog
 
 The browser app refuses to build an edition that

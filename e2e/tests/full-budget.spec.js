@@ -3,13 +3,12 @@
 // (~18.5 min on a hosted runner) after the build click, so the download wait
 // must be longer than the inspect wait and both must fit the per-test cap.
 // A target outside the catalog does the pull and unpack during inspect instead
-// (run 51273148225), so it gets another split of the same total.
+// (run 51273148225), so both phases share one total: the build gets what the
+// inspect left of it.
 const { test, expect } = require("@playwright/test");
 const fs = require("fs");
 const path = require("path");
-const { removeSavePicker, buildFailedSignature, phaseBudgets, timeLimitNote } = require("./full-harness");
-const { catalogEntryFor } = require("./diagnostic-gate");
-const CATALOG = require("../../app/public/catalog-snapshot.json");
+const { removeSavePicker, buildFailedSignature, SHARED_WAIT_MS, buildWaitMs, timeLimitNote } = require("./full-harness");
 
 const spec = fs.readFileSync(path.join(__dirname, "builder.spec.js"), "utf8");
 // The @full command line (and its per-test cap) lives in the justfile's full-build recipe.
@@ -19,50 +18,46 @@ const num = (src, name) => Number(new RegExp(`const ${name} = Number\\(process\\
 const cap = Number(/--grep @full --timeout=([0-9]+)/.exec(workflow)[1]);
 const MIN = 60_000;
 
-// The budgets the @full test picks for an image, with the spec's own defaults.
-function budgetsFor(image, env = {}) {
-  const value = (name) => Number(env[`TBOX_E2E_${name}`] || num(spec, name));
-  return phaseBudgets({
-    cataloged: catalogEntryFor(CATALOG, image, "linux/amd64") !== null,
-    env,
-    catalog: { inspectMs: value("WAIT_MS"), buildMs: value("BUILD_WAIT_MS") },
-    uncataloged: { inspectMs: value("UNCATALOGED_WAIT_MS"), buildMs: value("UNCATALOGED_BUILD_WAIT_MS") },
-  });
-}
-const CATALOGED = "tuna-os/skipjack:gnome";
-const UNCATALOGED = "ublue-os/aurora:stable";
+const WAIT_MS = num(spec, "WAIT_MS");
+const BUILD_WAIT_MS = num(spec, "BUILD_WAIT_MS");
+const buildWait = (inspectMs, env = {}, buildMs = BUILD_WAIT_MS) => buildWaitMs({ inspectMs, buildMs, env });
 
 test.describe("full-build budgets", () => {
-  test("the download wait uses the build budget, the inspect wait the inspect budget", () => {
-    expect(spec).toMatch(/waitForEvent\("download", \{ timeout: budgets\.buildMs \}\)/);
-    expect(spec).toMatch(/toBeEnabled\(\{ timeout: budgets\.inspectMs \}\)/);
-    expect(spec).toMatch(/null, \{ timeout: budgets\.inspectMs, polling: 500 \}\)/);
-    expect(spec).toMatch(/cataloged = catalogEntryFor\(CATALOG, IMAGE, process\.env\.TBOX_E2E_PLATFORM \|\| undefined\) !== null/);
+  test("the download wait uses what the inspect left, the inspect wait the inspect budget", () => {
+    expect(spec).toMatch(/buildWait = buildWaitMs\(\{ inspectMs: phases\.inspectMs, buildMs: BUILD_WAIT_MS, env: process\.env \}\)/);
+    expect(spec).toMatch(/waitForEvent\("download", \{ timeout: buildWait \}\)/);
+    expect(spec).toMatch(/toBeEnabled\(\{ timeout: WAIT_MS \}\)/);
+    expect(spec).toMatch(/null, \{ timeout: WAIT_MS, polling: 500 \}\)/);
   });
 
-  test("a catalog target gets 20 min inspect and 70 min build", () => {
-    expect(budgetsFor(CATALOGED)).toEqual({ inspectMs: 20 * MIN, buildMs: 70 * MIN });
+  test("an instant inspect (a catalog target) leaves the full 70 min for the build", () => {
+    expect(buildWait(0)).toBe(70 * MIN);
+    expect(buildWait(5_000)).toBe(70 * MIN);
+    expect(buildWait(20 * MIN)).toBe(70 * MIN);
   });
 
-  test("a target outside the catalog gets 40 min inspect and 50 min build", () => {
-    expect(budgetsFor(UNCATALOGED)).toEqual({ inspectMs: 40 * MIN, buildMs: 50 * MIN });
+  test("a 40 min inspect leaves 50 min for the build", () => {
+    expect(WAIT_MS).toBe(40 * MIN);
+    expect(buildWait(40 * MIN)).toBe(50 * MIN);
   });
 
-  test("an explicit environment budget wins for every target", () => {
-    for (const image of [CATALOGED, UNCATALOGED]) {
-      expect(budgetsFor(image, { TBOX_E2E_WAIT_MS: "1000" }).inspectMs).toBe(1000);
-      expect(budgetsFor(image, { TBOX_E2E_BUILD_WAIT_MS: "2000" }).buildMs).toBe(2000);
+  test("inspect and build never exceed the shared 90 min, which fits the per-test cap", () => {
+    expect(SHARED_WAIT_MS).toBe(90 * MIN);
+    expect(SHARED_WAIT_MS).toBeLessThan(cap);
+    for (let inspectMs = 0; inspectMs <= WAIT_MS; inspectMs += MIN / 2) {
+      expect(inspectMs + buildWait(inspectMs)).toBeLessThanOrEqual(SHARED_WAIT_MS);
     }
-    const both = { TBOX_E2E_WAIT_MS: "1000", TBOX_E2E_UNCATALOGED_WAIT_MS: "3000" };
-    expect(budgetsFor(UNCATALOGED, both).inspectMs).toBe(1000);
-    expect(budgetsFor(UNCATALOGED, { TBOX_E2E_UNCATALOGED_WAIT_MS: "3000" })).toEqual({ inspectMs: 3000, buildMs: 50 * MIN });
-    expect(budgetsFor(CATALOGED, { TBOX_E2E_UNCATALOGED_WAIT_MS: "3000" }).inspectMs).toBe(20 * MIN);
+    // Playwright reads a timeout of 0 as "no timeout".
+    expect(buildWait(SHARED_WAIT_MS + MIN)).toBeGreaterThan(0);
   });
 
-  test("both splits have the same total and fit the per-test cap", () => {
-    const totals = [CATALOGED, UNCATALOGED].map((image) => budgetsFor(image)).map((b) => b.inspectMs + b.buildMs);
-    expect(totals[0]).toBe(totals[1]);
-    for (const total of totals) expect(total).toBeLessThan(cap);
+  test("an explicit environment budget is used as given", () => {
+    expect(spec).toMatch(/const WAIT_MS = Number\(process\.env\.TBOX_E2E_WAIT_MS \|\| /);
+    expect(spec).toMatch(/const BUILD_WAIT_MS = Number\(process\.env\.TBOX_E2E_BUILD_WAIT_MS \|\| /);
+    expect(buildWait(40 * MIN, { TBOX_E2E_BUILD_WAIT_MS: "2000" }, 2000)).toBe(2000);
+    expect(buildWait(40 * MIN, { TBOX_E2E_BUILD_WAIT_MS: "6000000" }, 100 * MIN)).toBe(100 * MIN);
+    // A longer inspect wait must not leave the build with nothing.
+    expect(buildWait(95 * MIN, { TBOX_E2E_WAIT_MS: "6000000" })).toBe(70 * MIN);
   });
 
   test("an expired inspect limit reports the last stage and when progress last moved", () => {
@@ -76,11 +71,8 @@ test.describe("full-build budgets", () => {
     expect(spec).toMatch(/!death && !inspectWatch\.stopped\(\) && /);
   });
 
-  test("the build budget exceeds the 18.5 min measured before ISO streaming and both fit the per-test cap", () => {
-    const wait = num(spec, "WAIT_MS");
-    const build = num(spec, "BUILD_WAIT_MS");
-    expect(build).toBeGreaterThan(18.5 * 60_000 + 10 * 60_000);
-    expect(wait + build).toBeLessThan(cap);
+  test("the smallest build wait exceeds the 18.5 min measured before ISO streaming", () => {
+    expect(buildWait(WAIT_MS)).toBeGreaterThan(18.5 * MIN + 10 * MIN);
   });
 
   test("the stall signature counts origin storage growth", () => {
