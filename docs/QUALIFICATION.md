@@ -58,8 +58,12 @@ Issue #270 still needs these steps:
 
 The benchmark (`benchmark=true`) uses three cold profiles. It does not prove warm reuse.
 
-A maintainer must review and approve deployment. A merge to main automatically
-deploys the app and relay. Public download routes and existing objects stay intact; no workflow publishes ISOs to R2.
+A maintainer must review and approve deployment. A merge to main here deploys
+nothing: production deploys of the app and relay come only from
+[`iso-builder-ci.yml`](https://github.com/tuna-os/escape-hatch/blob/main/.github/workflows/iso-builder-ci.yml)
+in tuna-os/escape-hatch (see its
+[runbook](https://github.com/tuna-os/escape-hatch/blob/main/iso-builder/runbooks/deploy-and-rollback.md)).
+Public download routes and existing objects stay intact; no workflow publishes ISOs to R2.
 
 Admission timestamps use UTC whole seconds (`YYYY-MM-DDTHH:MM:SSZ`), as the
 strict harness emits. Both consumers reject dates that are invalid and strings

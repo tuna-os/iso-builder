@@ -19,7 +19,7 @@ in `native/go.mod` (Renovate bumps the digest), and CI rebuilds
 So `app/public/tbox.wasm` and `app/public/wasm_exec.js` are **build output,
 not source**, and `.gitignore` excludes them (`app/**/*.wasm`). The `wasm` job
 builds the engine. The `e2e` job puts that artifact in `app/public/` and tests
-it. The `deploy` job ships the same artifact. Two consequences:
+it. Two consequences:
 
 - Do not commit a rebuilt `tbox.wasm` (or `git add -f` one). Git cannot
   delta-compress a `.wasm` file, so each revision adds 12 MB of permanent
@@ -111,12 +111,17 @@ Everything else groups on `head_ref || ref`, after tacklebox piled up 26+ stale
 Renovate-rebase runs and starved the shared macOS/Windows pool
 ([tacklebox#139](https://github.com/tuna-os/tacklebox/issues/139)).
 
-## Deploys are automatic on `main`
+## This repository does not deploy
 
-The `deploy` job publishes **both** `iso.tunaos.org` (`app/`) and
-`relay.tunaos.org` (`worker/`) via wrangler on every push to `main`. A change
-to `worker/cors-shim.js` is a production change to the relay every browser
-build depends on.
+Production deploys of **both** `iso.tunaos.org` and `relay.tunaos.org` come
+only from [`iso-builder-ci.yml`](https://github.com/tuna-os/escape-hatch/blob/main/.github/workflows/iso-builder-ci.yml)
+in tuna-os/escape-hatch, which holds the builder under `iso-builder/`. A merge
+here does not change production. Do not add a deploy job, do not deploy by hand
+from `app/` or `worker/`, and do not re-run the `deploy` job of an old run: each
+one replaces the current site or relay with an older one.
+`tests/test_deploy_wrangler_lock.py` fails if a workflow can deploy. To deploy
+or roll back, use the
+[Escape Hatch runbook](https://github.com/tuna-os/escape-hatch/blob/main/iso-builder/runbooks/deploy-and-rollback.md).
 
 ## Checks
 

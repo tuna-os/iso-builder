@@ -53,8 +53,11 @@ On macOS 15 and newer, an unsigned app opens only after you choose
 **Open Anyway** in **System Settings → Privacy & Security**. The app writes a
 USB stick for a PC. A Mac with Apple Silicon cannot start from that stick.
 
-The links to app releases come from `downloads.json`. The deploy job makes
-this file with `scripts/generate-downloads.py`. The script reads the GitHub
+The links to app releases come from `downloads.json`. The deploy job of
+[`iso-builder-ci.yml`](https://github.com/tuna-os/escape-hatch/blob/main/.github/workflows/iso-builder-ci.yml)
+in tuna-os/escape-hatch, the only production deployer, makes this file with
+`scripts/generate-downloads.py` (see its
+[runbook](https://github.com/tuna-os/escape-hatch/blob/main/iso-builder/runbooks/deploy-and-rollback.md)). The script reads the GitHub
 releases. Its `prebuilt` section stays in the file and is always empty. If
 the script cannot read the releases, the page does not show the app route.
 Thus the page never links to a missing file.
