@@ -41,6 +41,15 @@ One change came later: `tunaos.toml` no longer carries
 R2). `lib/tunaos_config.py` treats that key as optional, and still validates
 it when a tunaOS config carries it.
 
+## Measuring a new installer bundle
+
+A GNOME run passes only when the installer digest is listed for `gnome` in
+`scripts/lib/measured-bundles.json`. For a new bundle, run strict on both legs:
+the driver walks every page, then fails the run on the unmeasured digest. Run
+`scripts/measure-installer-bundle.py --de gnome --run <id> --slug <slug> --write`
+on that evidence, commit the pin, and run strict again to qualify the cell.
+Pantheon uses the same driver but has its own `pantheon` list.
+
 ## Tests
 
 `tests/` holds the tunaOS tests that cover these files. The required

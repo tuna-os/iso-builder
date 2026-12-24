@@ -1283,6 +1283,9 @@ def drive(outdir, mode, vnc, capture, keys, type_text, installer_digest,
         evidence['bundle_measured'] = installer_digest in measured_bundles.digests(flavor)
         if not isinstance(installer_digest, str) or not measured_bundles.DIGEST.fullmatch(installer_digest):
             raise Unverified('missing or malformed installer bundle digest')
+        if not evidence['bundle_measured']:
+            print(f'# unmeasured {flavor} installer bundle (observed {installer_digest}): '
+                  'walking it for evidence, this run cannot pass', flush=True)
         if mode not in ('plain', 'luks') or not re.fullmatch('[a-z0-9_.-]{8,64}', password):
             raise Unverified('unsupported mode or test-only passphrase format')
         if (not isinstance(source_ref, str)

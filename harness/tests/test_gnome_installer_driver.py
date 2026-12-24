@@ -247,6 +247,37 @@ def test_unpinned_bundle_is_walked_and_judged_but_never_passes(tmp_path, capsys)
         paths.append(directory / 'walkthrough-gnome.json')
     assert 'ok - strict GNOME installer completed' not in capsys.readouterr().out
     assert mbt.judge('gnome', paths) == new
+    registry = tmp_path / 'measured-bundles.json'
+    shutil.copy(driver.measured_bundles.PATH, registry)
+    before = driver.measured_bundles.digests('gnome', registry)
+    assert mbt.append(new, 'gnome', 'both legs', registry)
+    assert driver.measured_bundles.digests('gnome', registry) == (*before, new)
+    with pytest.raises(ValueError, match='not a pantheon installer walk'):
+        mbt.judge('pantheon', paths)
+
+
+@pytest.mark.parametrize('digest', driver.measured_bundles.digests('gnome'))
+def test_every_measured_bundle_is_accepted_without_a_digest_notice(tmp_path, capsys, digest):
+    rc, result, _ = execute(tmp_path, walk_screens('plain'), digest=digest)
+    assert rc == 0 and result['bundle_measured'] is True and result['ui_contract_walked'] is True
+    assert 'unmeasured' not in capsys.readouterr().out
+
+
+def test_unpinned_digest_is_logged_before_a_page_check_can_fail(tmp_path, capsys):
+    """The job log names the digest even when the walk stops at the first page."""
+    new = 'sha256:' + '5'*64
+    rc, result, _ = execute(tmp_path, [FakeScreen('failed')], digest=new)
+    assert rc == 1 and 'invalid installer state' in result['error']
+    notices = [line for line in capsys.readouterr().out.splitlines() if new in line]
+    assert len(notices) == 1 and notices[0].startswith('# ') and 'unmeasured' in notices[0]
+
+
+def test_unpinned_bundle_cannot_submit_an_invalid_summary(tmp_path):
+    rc, result, _ = execute(tmp_path, [FakeScreen('welcome'), FakeScreen('encryption'),
+                                       FakeScreen('summary', valid=False)], digest='sha256:' + '6'*64)
+    assert rc == 1 and result['bundle_measured'] is False
+    assert not result['submitted'] and not result['submit_attempted']
+    assert not result.get('ui_contract_walked')
 
 
 def test_unpinned_bundle_that_never_reached_the_done_page_is_not_judged(tmp_path):
