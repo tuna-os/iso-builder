@@ -12,7 +12,7 @@ import yaml
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
-from ci_sources import pinned_commit  # noqa: E402
+from ci_sources import pinned_commit, recipe as recipe_body  # noqa: E402
 
 needs_just = pytest.mark.skipif(shutil.which('just') is None, reason='just not installed')
 
@@ -538,3 +538,24 @@ def test_kvm_udev_rule_is_skipped_when_kvm_is_already_accessible():
     text = (ROOT / 'justfile').read_text()
     assert text.count('if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then') == 2
     assert text.count('sudo udevadm control --reload-rules') == 2
+
+
+def test_vncdo_installs_into_its_own_venv_not_the_system_python():
+    """pip cannot replace a Debian-installed package (run 51469192467: packaging 24.0)."""
+    assert '--break-system-packages' not in (ROOT / 'justfile').read_text()
+    body = recipe_body('full-strict-inputs')
+    gpu = body.split('if [ -e /dev/dri/renderD128 ]; then\n', 1)[1].split('\nfi\n', 1)[0]
+    lines = [line.strip() for line in gpu.splitlines()]
+    install = [line for line in lines if 'requirements/vnc.txt' in line]
+    assert len(install) == 1 and body.count('requirements/vnc.txt') == 1
+    assert install[0].startswith('sudo /opt/iso-builder-vnc/bin/python -m pip install ')
+    assert {'--require-hashes', '--only-binary=:all:'} <= set(install[0].split())
+    # The strict guest step runs the harness under sudo, which resets PATH.
+    order = [
+        'sudo python3 -m venv --clear /opt/iso-builder-vnc',
+        install[0],
+        'sudo ln -sfn /opt/iso-builder-vnc/bin/vncdo /usr/local/bin/vncdo',
+        'command -v vncdo',
+        'vncdo --version',
+    ]
+    assert [line for line in lines if line in order] == order

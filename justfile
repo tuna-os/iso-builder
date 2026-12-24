@@ -414,9 +414,14 @@ full-strict-inputs:
     # 43354056905 / 43354053681 stopped at 'GUI capture unavailable' without
     # it: socat was present, vncdo was not.
     if [ -e /dev/dri/renderD128 ]; then
-      sudo apt-get install -y --no-install-recommends python3-pip
-      sudo python3 -m pip install --break-system-packages --no-cache-dir --require-hashes -r requirements/vnc.txt
+      # Its own venv: pip cannot replace Debian's packaging in the system Python
+      # (run 51469192467). The link is on the PATH sudo gives the guest harness.
+      sudo apt-get install -y --no-install-recommends python3-venv
+      sudo python3 -m venv --clear /opt/iso-builder-vnc
+      sudo /opt/iso-builder-vnc/bin/python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements/vnc.txt
+      sudo ln -sfn /opt/iso-builder-vnc/bin/vncdo /usr/local/bin/vncdo
       command -v vncdo
+      vncdo --version
     fi
     IFS=: read -r variant flavor <<< "$EDITION_REF"
     iso="$RUNNER_TEMP/${SLUG}-roundtrip.iso"
