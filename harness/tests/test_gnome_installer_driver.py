@@ -6,6 +6,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import textwrap
 import threading
 from pathlib import Path
@@ -16,6 +17,10 @@ ROOT = Path(__file__).parents[1]
 spec = importlib.util.spec_from_file_location('gnome_driver', ROOT / 'scripts/lib/gnome_installer_driver.py')
 driver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(driver)
+_measure_spec = importlib.util.spec_from_file_location('measure_installer_bundle',
+                                                      ROOT / 'scripts/measure-installer-bundle.py')
+mbt = importlib.util.module_from_spec(_measure_spec)
+_measure_spec.loader.exec_module(mbt)
 FIXTURE = json.loads((ROOT / 'tests/fixtures/gnome-installer/run39619460539.json').read_text())
 SOURCE_REF = 'tuna-os/skipjack:gnome'
 
@@ -130,8 +135,9 @@ def test_plain_toggle_verified_submit_once_then_observe(tmp_path):
                FakeScreen('encryption'), FakeScreen('summary'), FakeScreen('progress'), FakeScreen('done')]
     rc, result, events = execute(tmp_path, screens)
     assert rc == 0 and result['accepted'] and result['completed']
-    assert result['driver'] == 'gnome-23e47c51'
-    assert result['installer_digest'] == 'sha256:ff28c254d0f0c3fc303cdcd2d7cae1632a55e6f92f1f887c4c6f00559d82417b'
+    assert result['driver'] == 'gnome-installer'
+    assert result['installer_digest'] == driver.BUNDLE_DIGEST
+    assert result['bundle_measured'] is True and result['ui_contract_walked'] is True
     assert result['transitions'] == ['welcome', 'encryption', 'summary', 'progress', 'done']
     assert sum(event[0] == 'click' for event in events) == 4
     accepted = next(i for i, e in enumerate(events) if e == ('capture', 'await-progress'))
@@ -201,14 +207,76 @@ def test_invalid_early_states_never_accept(tmp_path, bad_state):
 
 
 @pytest.mark.parametrize('digest', [
-    'sha256:'+'0'*64,
-    'sha256:04252eaf80ee5675aa37bdb482847c77310efbee058dc63ba161a1d5991f9823',
+    None, '', 7, '0'*64, 'sha256:'+'0'*63, 'sha256:'+'0'*65, 'sha256:'+'A'*64, 'sha256:'+'0'*64+'\n',
 ])
-def test_wrong_bundle_no_input_or_capture(tmp_path, digest):
+def test_malformed_or_missing_digest_no_input_or_capture(tmp_path, digest):
+    """A value that can never be pinned is refused before the first frame."""
     rc, result, events = execute(tmp_path, [], digest=digest)
     assert rc == 1 and events == []
+    assert 'digest' in result['error'] and result['bundle_measured'] is False
     assert not result['submitted'] and not result['accepted'] and not result['completed']
     assert result['installer_digest'] == digest
+
+
+def walk_screens(mode):
+    entry = ([FakeScreen('encryption', encrypted=True) for _ in range(3)] if mode == 'luks'
+             else [FakeScreen('encryption')])
+    return [FakeScreen('welcome'), *entry, FakeScreen('summary', mode=mode),
+            FakeScreen('progress'), FakeScreen('done')]
+
+
+def test_pinned_digest_of_the_first_measured_bundle_is_kept():
+    assert ('sha256:ff28c254d0f0c3fc303cdcd2d7cae1632a55e6f92f1f887c4c6f00559d82417b'
+            in driver.measured_bundles.digests('gnome'))
+
+
+def test_unpinned_bundle_is_walked_and_judged_but_never_passes(tmp_path, capsys):
+    """Falsification: without `ui_contract_walked` judge() refuses the files; with the
+    pin check bypassed, drive() returns 0 for the unlisted digest."""
+    new = 'sha256:' + '1'*64
+    paths = []
+    for mode in ('plain', 'luks'):
+        directory = tmp_path / mode
+        directory.mkdir()
+        rc, result, _ = execute(directory, walk_screens(mode), mode, digest=new)
+        assert rc == 1 and result['completed']
+        assert result['bundle_measured'] is False and result['ui_contract_walked'] is True
+        assert result['transitions'] == ['welcome', 'encryption', 'summary', 'progress', 'done']
+        assert result['error'].startswith('unsupported installer bundle: measured UI contract digest differs')
+        assert new in result['error']
+        paths.append(directory / 'walkthrough-gnome.json')
+    assert 'ok - strict GNOME installer completed' not in capsys.readouterr().out
+    assert mbt.judge('gnome', paths) == new
+
+
+def test_unpinned_bundle_that_never_reached_the_done_page_is_not_judged(tmp_path):
+    """Falsification: a walk that fails during progress records no `ui_contract_walked`."""
+    screens = walk_screens('plain')[:-1] + [FakeScreen('failed')]
+    rc, result, _ = execute(tmp_path, screens, digest='sha256:' + '2'*64)
+    assert rc == 1 and result['accepted'] and not result.get('ui_contract_walked')
+    with pytest.raises(ValueError, match='not walked'):
+        mbt.judge('gnome', [tmp_path / 'walkthrough-gnome.json'])
+
+
+@pytest.mark.parametrize('foreign_lib', [False, True])
+def test_driver_loads_by_file_path_without_scripts_on_sys_path(tmp_path, foreign_lib):
+    """replay-strict-frames.py and observe-installed-boot.py load the driver by path."""
+    if foreign_lib:
+        (tmp_path / 'lib').mkdir()
+        (tmp_path / 'lib/__init__.py').write_text('')
+    code = textwrap.dedent("""
+        import importlib.util, sys
+        sys.path.insert(0, sys.argv[2])
+        spec = importlib.util.spec_from_file_location('by_path', sys.argv[1])
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        print(module.BUNDLE_DIGEST)
+    """)
+    done = subprocess.run([sys.executable, '-I', '-c', code,
+                           str(ROOT / 'scripts/lib/gnome_installer_driver.py'), str(tmp_path)],
+                          cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == driver.BUNDLE_DIGEST
 
 
 def test_empty_summary_cannot_submit(tmp_path):

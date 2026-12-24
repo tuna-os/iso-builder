@@ -17,6 +17,7 @@ ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 from lib import gnome_installer_driver as gd
+from lib import measured_bundles
 from lib import pantheon_first_boot as pb
 from test_gnome_installer_driver import FakeScreen as GnomeFakeScreen
 
@@ -46,8 +47,7 @@ class FakeScreen:
 
 # ── Installer driving for Pantheon ──────────────────────────────────────────
 
-def test_pantheon_installer_driver_evidence_and_receipt(tmp_path):
-    """The installer driver writes walkthrough-pantheon.json and names pantheon driver."""
+def run_pantheon_install(tmp_path, digest):
     screens = [
         GnomeFakeScreen('welcome', product='Gurnard'),
         GnomeFakeScreen('encryption', encrypted=True, product='Gurnard'),
@@ -76,18 +76,34 @@ def test_pantheon_installer_driver_evidence_and_receipt(tmp_path):
         str(tmp_path), "plain", tmp_path / "vnc.sock", capture,
         lambda *k: events.append(('key', k)),
         lambda p: events.append(('type', len(p))),
-        gd.BUNDLE_DIGEST, LUKS, "tuna-os/skipjack:gnome",
+        digest, LUKS, "tuna-os/skipjack:gnome",
         screen_factory=factory, pointer=pointer, sleep=lambda _: None,
         clock=lambda: 0.0, flavor="pantheon"
     )
 
     report_path = tmp_path / "walkthrough-pantheon.json"
     assert report_path.exists(), "walkthrough-pantheon.json must be written"
-    evidence = json.loads(report_path.read_text())
-    assert evidence["driver"] == "pantheon-23e47c51"
+    return rc, json.loads(report_path.read_text())
+
+
+def test_pantheon_installer_driver_evidence_and_receipt(tmp_path):
+    """The installer driver writes walkthrough-pantheon.json and names pantheon driver."""
+    rc, evidence = run_pantheon_install(tmp_path, measured_bundles.digests("pantheon")[-1])
+    assert evidence["driver"] == "pantheon-installer"
+    assert evidence["bundle_measured"] is True
     assert evidence["mode"] == "plain"
     assert evidence["completed"] is True
     assert rc == 0
+
+
+def test_pantheon_uses_its_own_measured_bundles(tmp_path, monkeypatch):
+    """A digest pinned only for gnome does not pass on pantheon, and the reverse."""
+    pins = {"gnome": ("sha256:" + "3" * 64,), "pantheon": ("sha256:" + "4" * 64,)}
+    monkeypatch.setattr(gd.measured_bundles, "digests", lambda desktop: pins[desktop])
+    rc, evidence = run_pantheon_install(tmp_path, pins["gnome"][0])
+    assert rc == 1 and evidence["bundle_measured"] is False and evidence["ui_contract_walked"] is True
+    rc, evidence = run_pantheon_install(tmp_path, pins["pantheon"][0])
+    assert rc == 0 and evidence["bundle_measured"] is True
 
 
 # ── Initial Setup, greeter and session for Pantheon ─────────────────────────

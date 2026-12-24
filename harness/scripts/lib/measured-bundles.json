@@ -48,5 +48,17 @@
       "digest": "sha256:24b60f19d58b62000754e2a28be0134dab4e3bfd3cc9e6c719f77b78fa67ee39",
       "evidence": "every page walked on both legs (/tmp/n4-yellowfin-niri/luks-verify-yellowfin-niri/walkthrough-plain/walkthrough-niri.json, /tmp/n4-yellowfin-niri/luks-verify-yellowfin-niri/walkthrough-luks/walkthrough-niri.json)"
     }
+  ],
+  "gnome": [
+    {
+      "digest": "sha256:ff28c254d0f0c3fc303cdcd2d7cae1632a55e6f92f1f887c4c6f00559d82417b",
+      "evidence": "the bundle the driver contract was measured from (bootc-installer 23e47c51); plain summary page recorded (skipjack:gnome, run 41262519173, tests/fixtures/gnome-installer/run41262519173-summary.json)"
+    }
+  ],
+  "pantheon": [
+    {
+      "digest": "sha256:ff28c254d0f0c3fc303cdcd2d7cae1632a55e6f92f1f887c4c6f00559d82417b",
+      "evidence": "welcome page recorded before any input (Marlin, iso-builder run 47536172946, tests/fixtures/gnome-installer/run47536172946-pantheon-welcome.json)"
+    }
   ]
 }
