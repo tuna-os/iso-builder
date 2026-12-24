@@ -1088,6 +1088,9 @@ def image_ref_from_environment(environment):
 # The CI install target: a 64 GiB virtio disk. Other hosts (corral/KubeVirt)
 # pass their own exact disk label; the check stays exact either way.
 TARGET_DISK = '/dev/vda (64 GiB)'
+# Newer bundles put the disk's model first on that card: the same virtio disk
+# read "Virtual disk (/dev/vda, 64 GiB)" on guppy:gnome (run 51567653339).
+MODEL_TARGET_DISK = 'Virtual disk (/dev/vda, 64 GiB)'
 
 
 def _slash_misread(value):
@@ -1124,25 +1127,36 @@ def verify_summary_cards(cards, mode, source_ref, target_disk=TARGET_DISK):
     expected = {'Target disk': target_disk, 'Filesystem': expected_filesystem(source_ref),
                 'Encryption': 'No encryption' if mode == 'plain' else 'Passphrase',
                 'Image': source_ref}
+    mismatched = []
     for label, value in expected.items():
         rows = cards[label]
         if len(rows) != 2:
-            raise Unverified('summary card has absent or ambiguous rows')
+            raise Unverified('summary card has absent or ambiguous rows: '
+                             f'{label}: observed {[text for text, _ in rows]!r}')
         title, subtitle = rows
+        values = [value]
+        if label == 'Target disk' and value == TARGET_DISK:
+            values.append(MODEL_TARGET_DISK)
         # Pantheon's font draws "rn" so close together that OCR reads "m"
         # (run 43605675939: "gumard:pantheon" for "gurnard:pantheon").
         read = ' '.join(subtitle[0].split())
-        if (' '.join(title[0].split()) != label
-                or (read not in (value, value.replace('rn', 'm'))
-                    and not _slash_misread(value).fullmatch(read))):
-            raise Unverified('summary card does not exactly match the intended target or encryption')
+        heading = ' '.join(title[0].split())
+        if heading != label:
+            mismatched.append(f'{label}: expected title {label!r}, observed {heading!r}')
+        if not any(read in (wanted, wanted.replace('rn', 'm'))
+                   or _slash_misread(wanted).fullmatch(read) for wanted in values):
+            mismatched.append(f'{label}: expected {value!r}, observed {read!r}')
         a, b = title[1], subtitle[1]
         if not (all(len(box) == 4 and 0 <= box[0] < box[2] <= 1680
                     and 0 <= box[1] < box[3] <= 135 for box in (a, b))
                 and 10 <= a[1] <= 25 and 25 <= a[3]-a[1] <= 50
                 and 68 <= b[1] <= 90 and 22 <= b[3]-b[1] <= 45
                 and 10 <= b[1]-a[3] <= 45 and abs(a[0]-b[0]) <= 8):
-            raise Unverified('summary label/value row association is unverified')
+            raise Unverified(f'summary label/value row association is unverified: {label}')
+    # Every card is read before refusing, so one run names every wrong choice.
+    if mismatched:
+        raise Unverified('summary card does not exactly match the intended target or encryption: '
+                         + '; '.join(mismatched))
 
 
 def verify_summary(screen, mode, source_ref, target_disk=TARGET_DISK):
