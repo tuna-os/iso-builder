@@ -2414,3 +2414,54 @@ def test_a_non_el_target_refuses_xfs():
     cards['Filesystem'][1] = ('XFS', cards['Filesystem'][1][1])
     with pytest.raises(driver.Unverified, match='does not exactly match'):
         driver.verify_summary_cards(cards, 'plain', 'ghcr.io/tuna-os/marlin:pantheon')
+
+
+GUPPY_REF = 'ghcr.io/tuna-os/guppy:gnome'
+
+
+def guppy_gnome_summary_cards():
+    """iso-builder run 51567653339, plain leg, frame 05. The row texts are the
+    run's full-frame OCR and the frame as read by eye; the boxes are its glyph
+    bounds in each card crop at 300%, measured with ImageMagick."""
+    return {
+        'Target disk': [('Target disk', (12, 18, 243, 60)),
+                        ('Virtual disk (/devivda, 64 GiB)', (12, 78, 528, 114))],
+        'Filesystem': [('Filesystem', (15, 18, 234, 60)), ('XFS', (12, 81, 81, 108))],
+        'Encryption': [('Encryption', (15, 18, 234, 60)), ('No encryption', (15, 81, 255, 117))],
+        'Image': [('Image', (15, 18, 138, 60)), (GUPPY_REF, (12, 78, 528, 117))],
+    }
+
+
+def test_guppy_gnome_summary_refuses_only_the_filesystem_and_names_it():
+    with pytest.raises(driver.Unverified) as refused:
+        driver.verify_summary_cards(guppy_gnome_summary_cards(), 'plain', GUPPY_REF)
+    assert str(refused.value) == (
+        'summary card does not exactly match the intended target or encryption: '
+        "Filesystem: expected 'btrfs', observed 'XFS'")
+
+
+@pytest.mark.parametrize('read', ['Virtual disk (/dev/vda, 64 GiB)', 'Virtual disk (/devivda, 64 GiB)'])
+def test_the_model_prefixed_target_label_verifies(read):
+    cards = guppy_gnome_summary_cards()
+    cards['Target disk'][1] = (read, cards['Target disk'][1][1])
+    cards['Filesystem'][1] = ('btrfs', cards['Filesystem'][1][1])
+    driver.verify_summary_cards(cards, 'plain', GUPPY_REF)
+
+
+@pytest.mark.parametrize('read', [
+    'Virtual disk (/dev/vdb, 64 GiB)', 'Virtual disk (/dev/vda, 32 GiB)',
+    'Virtual disk (/dev/vda1, 64 GiB)', 'USB disk (/dev/vda, 64 GiB)',
+    'Virtual disk (/dev/vda, 64 GiB) /dev/vdb'])
+def test_the_model_prefixed_target_label_refuses_another_target(read):
+    cards = guppy_gnome_summary_cards()
+    cards['Target disk'][1] = (read, cards['Target disk'][1][1])
+    cards['Filesystem'][1] = ('btrfs', cards['Filesystem'][1][1])
+    with pytest.raises(driver.Unverified, match='Target disk: expected'):
+        driver.verify_summary_cards(cards, 'plain', GUPPY_REF)
+
+
+def test_a_card_with_a_missing_row_is_named_with_what_was_read():
+    cards = guppy_gnome_summary_cards()
+    del cards['Target disk'][1]
+    with pytest.raises(driver.Unverified, match=r"ambiguous rows: Target disk: observed \['Target disk'\]"):
+        driver.verify_summary_cards(cards, 'plain', GUPPY_REF)
