@@ -425,6 +425,59 @@ def test_extraction_reads_erofs_payload_and_records_it_in_diagnostics(tmp_path):
 
 
 
+@needs_mkfs_erofs
+def test_main_prints_the_installer_receipt_and_catalog_filesystem_keys(tmp_path, capsys):
+    """iso-builder#842: a strict run names the installer build and what its catalog says."""
+    args, source, overlay, engine, *_ = fixture(tmp_path)
+    receipt = engine_receipt(source, overlay, engine)
+    ref = receipt["base_image"]
+    tree = tmp_path / "tree"
+    (tree / "etc/tunaos").mkdir(parents=True)
+    (tree / "etc/tunaos/live-source.json").write_text(json.dumps(receipt))
+    (tree / "etc/tunaos/live-installer-info").write_text(
+        "# comment\nINSTALLER_REVISION=" + "c" * 64 + "\nINSTALLER_VERSION=v1-8749c067\n")
+    app = tree / "var/lib/flatpak/app/org.bootcinstaller.Installer"
+    deploy = app / "x86_64/master" / ("d" * 64)
+    (deploy / "files/share/bootc-installer").mkdir(parents=True)
+    (app / "current").symlink_to("x86_64/master")
+    (deploy / "files/share/bootc-installer/images.json").write_text(json.dumps(
+        {"default_filesystem": "xfs", "images": [{"name": "Marlin", "imgref": ref},
+                                                  {"name": "Other", "filesystem": "btrfs"}]}))
+    (tree / "etc/bootc-installer").mkdir()
+    (tree / "etc/bootc-installer/recipe.json").write_text("not json")
+    image = tmp_path / "rootfs.sfs"
+    subprocess.run(["mkfs.erofs", str(image), str(tree)], check=True, capture_output=True)
+    extractor = tmp_path / "extractor.py"
+    extractor.write_text(
+        "from pathlib import Path\nimport shutil, sys\n"
+        "out = Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)\n"
+        f"target = out / 'rootfs.erofs'; shutil.copyfile({str(image)!r}, target); print(target)\n")
+    report = tmp_path / "diagnostics.json"
+    options = {name: "x" for name in (
+        "measurements", "browser-evidence", "manifest", "repository", "run-id", "run-attempt",
+        "source-sha", "artifact-id", "artifact-name", "variant", "flavor", "slug", "platform",
+        "out-env", "out-binding")}
+    options.update({"iso": str(args["iso"]), "payload-extractor": str(extractor),
+                    "out-diagnostics": str(report)})
+
+    # The other inputs are absent, so the run fails: the facts must survive that.
+    assert helper.main([part for key, value in options.items() for part in (f"--{key}", value)]) == 1
+
+    output = capsys.readouterr().out
+    assert "installer receipt: INSTALLER_REVISION=" + "c" * 64 in output
+    assert "installer receipt: INSTALLER_VERSION=v1-8749c067" in output
+    catalog = f"var/lib/flatpak/app/org.bootcinstaller.Installer/x86_64/master/{'d' * 64}" \
+        "/files/share/bootc-installer/images.json"
+    assert (f"installer catalog {catalog} $.images[0] (matches {ref}): "
+            "filesystem=absent default_filesystem=absent") in output
+    assert f"installer catalog {catalog} $: filesystem=absent default_filesystem=xfs" in output
+    assert f"installer catalog {catalog} $.images[1]: filesystem=btrfs" in output
+    assert "installer catalog etc/bootc-installer/recipe.json: unreadable" in output
+    saved = json.loads(report.read_text())
+    assert saved["installerReceipt"]["INSTALLER_VERSION"] == "v1-8749c067"
+    assert saved["installerCatalog"]
+
+
 def test_installer_identity_must_come_from_valid_media_receipt():
     assert helper.parse_installer_receipt("INSTALLER_BUNDLE_SHA256=" + "A" * 64 + "\n") == "sha256:" + "a" * 64
     assert helper.parse_installer_receipt(

@@ -7,6 +7,7 @@ Missing media identities fail closed; diagnostic builds remain unqualified.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -267,13 +268,12 @@ def boot_image_kind(payload: str | Path) -> str | None:
     return None
 
 
-def erofs_cat(payload: str | Path, member: str) -> bytes | None:
-    """Return one regular file from an uncompressed EROFS image, or None if absent.
+@contextmanager
+def erofs_reader(payload: str | Path):
+    """Yield (lookup, entries, inode, mode_of) for an uncompressed EROFS image.
 
-    The browser engine (tacklebox purefs.WriteErofs) writes its live root as
-    EROFS, which unsquashfs cannot read and erofs-utils 1.7 cannot cat. Only
-    the plain/inline layouts that writer emits are accepted; anything else
-    fails closed rather than being guessed at.
+    lookup(member) returns (mode, length, data) or None; entries(data) yields
+    the (name, nid) pairs of a directory's data. Symlinks are never followed.
     """
     with open(payload, "rb") as stream:
         size = os.fstat(stream.fileno()).st_size
@@ -308,12 +308,7 @@ def erofs_cat(payload: str | Path, member: str) -> bytes | None:
             tail = read(base + len(raw) + xattrs, length - full)
             return mode, length, (read(blkaddr * block, full) if full else b"") + tail
 
-        nid = root_nid
-        parts = member.strip("/").split("/")
-        for index, name in enumerate(parts):
-            mode, _, data = inode(nid)
-            require(mode & 0o170000 == 0o040000, "EROFS receipt path crosses a non-directory")
-            found = None
+        def entries(data: bytes):
             for start in range(0, len(data), block):
                 chunk = data[start:start + block]
                 count = struct.unpack_from("<H", chunk, 8)[0] // 12
@@ -323,18 +318,160 @@ def erofs_cat(payload: str | Path, member: str) -> bytes | None:
                     end = (struct.unpack_from("<H", chunk, (entry + 1) * 12 + 8)[0]
                            if entry + 1 < count else len(chunk))
                     require(nameoff <= end <= len(chunk), "EROFS directory entry is malformed")
-                    if chunk[nameoff:end].split(b"\0", 1)[0] == name.encode():
-                        found = child
-                        break
-                if found is not None:
-                    break
-            if found is None:
-                return None
-            nid = found
-        mode, length, data = inode(nid)
+                    yield chunk[nameoff:end].split(b"\0", 1)[0].decode("utf-8", "replace"), child
+
+        def mode_of(nid: int) -> int:
+            return struct.unpack("<H", read(meta + nid * 32 + 4, 2))[0]
+
+        def lookup(member: str):
+            nid = root_nid
+            for name in member.strip("/").split("/"):
+                mode, _, data = inode(nid)
+                require(mode & 0o170000 == 0o040000, "EROFS receipt path crosses a non-directory")
+                nid = next((child for found, child in entries(data) if found == name), None)
+                if nid is None:
+                    return None
+            return inode(nid)
+
+        yield lookup, entries, inode, mode_of
+
+
+def erofs_cat(payload: str | Path, member: str) -> bytes | None:
+    """Return one regular file from an uncompressed EROFS image, or None if absent.
+
+    The browser engine (tacklebox purefs.WriteErofs) writes its live root as
+    EROFS, which unsquashfs cannot read and erofs-utils 1.7 cannot cat. Only
+    the plain/inline layouts that writer emits are accepted; anything else
+    fails closed rather than being guessed at.
+    """
+    with erofs_reader(payload) as (lookup, *_):
+        node = lookup(member)
+        if node is None:
+            return None
+        mode, length, data = node
         require(mode & 0o170000 == 0o100000, f"EROFS {member} is not a regular file")
         require(length <= RECEIPT_LIMIT, f"EROFS {member} is too large")
         return data
+
+
+# Where an installer can get its catalog: the host configuration, and whatever
+# the installer Flatpak bundles. These are reported, never gated on.
+HOST_CATALOGS = ("etc/bootc-installer/recipe.json", "etc/bootc-installer/images.json")
+FLATPAK_APPS = "var/lib/flatpak/app"
+MAX_CATALOG_DIRECTORIES = 4000
+MAX_CATALOG_FILES = 8
+MAX_CATALOG_ENTRIES = 32
+
+
+def erofs_catalog_files(payload: str | Path) -> list[tuple[str, bytes]]:
+    """The installer catalog files of an EROFS live root as (path, bytes)."""
+    found: list[tuple[str, bytes]] = []
+    with erofs_reader(payload) as (lookup, entries, inode, mode_of):
+        def is_dir(node) -> bool:
+            return node is not None and node[0] & 0o170000 == 0o040000
+
+        def add(path: str, node) -> None:
+            if (node is not None and node[0] & 0o170000 == 0o100000
+                    and node[1] <= RECEIPT_LIMIT and len(found) < MAX_CATALOG_FILES):
+                found.append((path, node[2]))
+
+        def child_of(member: str):
+            # lookup() refuses to cross a non-directory, so check each parent.
+            parent = member.rsplit("/", 1)[0]
+            parts = parent.split("/")
+            for depth in range(1, len(parts) + 1):
+                if not is_dir(lookup("/".join(parts[:depth]))):
+                    return None
+            return lookup(member)
+
+        for member in HOST_CATALOGS:
+            add(member, child_of(member))
+        apps = child_of(FLATPAK_APPS)
+        if not is_dir(apps):
+            return found
+        queue = [(f"{FLATPAK_APPS}/{name}", nid) for name, nid in entries(apps[2])
+                 if "installer" in name.lower()]
+        for visited, (path, nid) in enumerate(queue):  # grows as it is walked
+            if visited >= MAX_CATALOG_DIRECTORIES:
+                break
+            node = inode(nid)
+            if not is_dir(node):
+                continue
+            for name, child in entries(node[2]):
+                if name == "images.json":
+                    add(f"{path}/{name}", inode(child))
+                elif name not in {".", ".."} and mode_of(child) & 0o170000 == 0o040000:
+                    queue.append((f"{path}/{name}", child))
+    return found
+
+
+def catalog_entries(document, source_ref: str) -> list[dict]:
+    """Catalog objects that name a filesystem or the media's source image."""
+    tail = source_ref.rsplit("/", 1)[-1].split("@")[0]
+    result: list[dict] = []
+
+    def walk(node, at: str, depth: int) -> None:
+        if depth > 16:
+            return
+        if isinstance(node, list):
+            for index, item in enumerate(node):
+                walk(item, f"{at}[{index}]", depth + 1)
+        if not isinstance(node, dict):
+            return
+        matches = bool(tail) and any(
+            isinstance(value, str) and (value.split("@")[0] == tail
+                                        or value.split("@")[0].endswith("/" + tail))
+            for value in node.values())
+        if matches or "filesystem" in node or "default_filesystem" in node:
+            result.append({"at": at, "matchesSource": matches, **{
+                key: bounded_diagnostic_text(str(node[key])) if key in node else None
+                for key in ("filesystem", "default_filesystem")}})
+        for key, value in node.items():
+            walk(value, f"{at}.{bounded_diagnostic_text(key)}", depth + 1)
+
+    walk(document, "$", 0)
+    result.sort(key=lambda entry: not entry["matchesSource"])
+    return result[:MAX_CATALOG_ENTRIES]
+
+
+def describe_catalogs(files: list[tuple[str, bytes]], source_ref: str) -> list[dict]:
+    described = []
+    for path, data in files:
+        record = {"file": bounded_diagnostic_text(path)}
+        try:
+            record["entries"] = catalog_entries(json.loads(data.decode("utf-8")), source_ref)
+        except (UnicodeError, ValueError, RecursionError) as exc:
+            record["error"] = bounded_diagnostic_text(str(exc))
+        described.append(record)
+    return described
+
+
+def installer_receipt_fields(text: str) -> dict:
+    """Every KEY=VALUE of live-installer-info, bounded, for the run log."""
+    fields = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", key) and len(fields) < 32:
+            fields[key] = bounded_diagnostic_text(value)
+    return fields
+
+
+def print_installer_facts(report: dict, source_ref: str) -> None:
+    for key, value in report.get("installerReceipt", {}).items():
+        print(f"installer receipt: {key}={value}")
+    if "installerCatalog" in report and not report["installerCatalog"]:
+        print("installer catalog: no catalog file found in the live root")
+    for record in report.get("installerCatalog", []):
+        name = record["file"]
+        if "error" in record:
+            print(f"installer catalog {name}: unreadable: {record['error']}")
+        elif not record["entries"]:
+            print(f"installer catalog {name}: no filesystem keys and no entry for the source image")
+        for entry in record.get("entries", []):
+            match = f" (matches {source_ref})" if entry["matchesSource"] else ""
+            values = " ".join(f"{key}={'absent' if entry[key] is None else entry[key]}"
+                              for key in ("filesystem", "default_filesystem"))
+            print(f"installer catalog {name} {entry['at']}{match}: {values}")
 
 
 def cat_payload_member(payload: str | Path, member: str) -> str | None:
@@ -450,6 +587,7 @@ def extract_media_receipts(
 
     found = {member: [] for member in RECEIPT_MEMBERS}
     unreadable = []
+    catalog_files: list[tuple[str, bytes]] = []
     for line in payload_lines:
         raw_path = Path(line)
         record = {
@@ -477,9 +615,24 @@ def extract_media_receipts(
         reader = read_erofs_receipts if is_erofs(path) else read_squashfs_receipts
         if not reader(path, record, found):
             unreadable.append(path.name)
+        if is_erofs(path):
+            try:
+                catalog_files.extend(erofs_catalog_files(path))
+            except (InputError, OSError, struct.error) as exc:
+                record["catalogError"] = bounded_diagnostic_text(str(exc))
+
+    # Facts for whoever reads a failed run (#842), recorded before any
+    # identity check so that a rejected ISO still reports them.
+    sources, installers = (found[member] for member in RECEIPT_MEMBERS)
+    if installers:
+        report["installerReceipt"] = installer_receipt_fields(installers[0])
+    try:
+        report["sourceRef"] = bounded_diagnostic_text(str(json.loads(sources[0])["base_image"]))
+    except (IndexError, KeyError, TypeError, ValueError):
+        report["sourceRef"] = ""
+    report["installerCatalog"] = describe_catalogs(catalog_files, report["sourceRef"])
 
     require(not unreadable, "ISO contains unreadable filesystem or receipt payloads")
-    sources, installers = (found[member] for member in RECEIPT_MEMBERS)
     require(sources, "ISO has no embedded etc/tunaos/live-source.json receipt")
     raw_sources, sources_normalized = [], []
     for text in sources:
@@ -745,6 +898,7 @@ def main(argv=None) -> int:
             install_mode=args.install_mode, diagnostic_unqualified=args.diagnostic_unqualified == "true",
         )
     except (InputError, OSError, subprocess.CalledProcessError) as exc:
+        print_installer_facts(diagnostics, diagnostics.get("sourceRef", ""))
         diagnostics["status"] = "failed"
         diagnostics["failure"] = bounded_diagnostic_text(str(exc))
         write_extraction_diagnostics(args.out_diagnostics, diagnostics)
@@ -753,6 +907,7 @@ def main(argv=None) -> int:
             f"bounded receipt diagnostics: {args.out_diagnostics}", file=sys.stderr,
         )
         return 1
+    print_installer_facts(diagnostics, diagnostics.get("sourceRef", ""))
     diagnostics["status"] = "validated"
     write_extraction_diagnostics(args.out_diagnostics, diagnostics)
     env_path = Path(args.out_env)
