@@ -1041,7 +1041,7 @@ setup_vsock() {
 	# base64 without -w0 for macOS compatibility; the credential value must
 	# be one SMBIOS string, so strip the wrapping newlines. The base64
 	# alphabet contains no commas, so no QEMU option-escaping is needed.
-	local pub_b64
+	local pub_b64 hostkeys_b64
 	pub_b64=$(base64 <"${VSOCK_SSH_KEY}.pub" | tr -d '\n')
 	# The key rides under TWO credential names because they are consumed by
 	# different mechanisms and only the second one is known to work on the
@@ -1060,10 +1060,16 @@ setup_vsock() {
 	#     ${CREDENTIALS_DIRECTORY}/ssh.ephemeral-authorized_keys-all),
 	#     valid for every user with no home-directory involvement — exactly
 	#     the listener this fallback dials.
+	# The generated listeners run `sshd -i`, which generates no host key. On an
+	# image with none (bluefin-dakota, run 52806477808) every login ended with
+	# "sshd: no hostkeys available". A drop-in credential (systemd v256+) has
+	# the vsock socket create the missing ones before it listens.
+	hostkeys_b64=$(printf '[Socket]\nExecStartPre=-/usr/bin/ssh-keygen -A\n' | base64 | tr -d '\n')
 	VSOCK_ARGS=(
 		-device "vhost-vsock-pci,guest-cid=${VSOCK_CID}"
 		-smbios "type=11,value=io.systemd.credential.binary:ssh.authorized_keys.root=${pub_b64}"
 		-smbios "type=11,value=io.systemd.credential.binary:ssh.ephemeral-authorized_keys-all=${pub_b64}"
+		-smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.sshd-vsock.socket=${hostkeys_b64}"
 	)
 	echo "==> vsock SSH fallback armed (guest-cid=${VSOCK_CID})"
 
