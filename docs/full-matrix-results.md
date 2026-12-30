@@ -174,6 +174,45 @@ The run got further than
 which stopped on the `/sysroot` mount failure. It is not proven that the
 tacklebox bump caused that change.
 
+### Dakota SSH failure in run 52789406680
+
+[52789406680](https://github.com/tuna-os/iso-builder/actions/runs/52789406680)
+(2026-12-30, `ci.yml` on `main`, `run_full=true`, `only=bluefin-dakota`) built
+the 9.5 GiB ISO, booted the live system and failed again at `verify-guest`,
+before any install. Its artifact holds the harness output,
+`guest-verify.log`:
+
+```text
+==> vsock SSH fallback armed (guest-cid=3222)
+ERROR: SSH check failed: tcp: kex_exchange_identification: read: Connection reset by peer Connection reset by 127.0.0.1 port 2222  | vsock: Connection closed by UNKNOWN port 65535
+ERROR: SSH not available
+```
+
+Every attempt gave the `vsock:` reason `Connection closed by UNKNOWN port 65535`
+but one, which said `Connection timed out during banner exchange`. The `tcp:`
+reason was a reset or a close, which is expected on an image with no TCP sshd.
+The `ssh -vvv` output covers TCP only. `serial.log` shows
+`Listening on sshd-vsock.socket`, then
+`Try contacting this VM's SSH server via 'ssh vsock%3222' from host.`, and no
+line from an sshd instance.
+
+- Proven: the harness armed the fallback with the CID that the guest announced,
+  and no SSH login succeeded on either transport.
+- Likely, not proven: the guest accepted the vsock connection and closed it
+  before sshd sent its banner. A `socat` that cannot connect prints an error,
+  and the client errors hold none.
+- Not established: why it closed, and so whether the fault is in this
+  repository's harness, the Dakota image or tacklebox. The reason would be in
+  the guest journal, which this serial console does not carry.
+
+Next measurement: the same dispatch on `main`. The harness now asks the guest to
+forward its journal over vsock (the `journal.forward_to_socket` SMBIOS
+credential) and keeps it as `guest-journal.export` in the diagnostics artifact.
+When SSH fails, `guest-verify.log` also lists the sshd messages: read the lines
+under `guest-side sshd messages from guest-journal.export`. If there are none,
+search the file for `sshd-vsock`. An absent or empty file means the guest did
+not forward its journal.
+
 ## What is still open
 
 - Of the 5 findings, 3 have since passed a browser build and a live boot:
@@ -184,7 +223,7 @@ tacklebox bump caused that change.
   ([#823](https://github.com/tuna-os/iso-builder/issues/823)). For aurora, no
   run recorded in this file has measured the longer inspect limit.
 - `projectbluefin/dakota:stable`: the latest run fails at `verify-guest`,
-  because [SSH to the live system failed](#dakota-ssh-failure-in-run-52769435925).
+  because [SSH to the live system failed](#dakota-ssh-failure-in-run-52789406680).
   It is still tracked in
   [#822](https://github.com/tuna-os/iso-builder/issues/822).
 - The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a

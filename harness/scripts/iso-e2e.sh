@@ -983,6 +983,9 @@ VSOCK_WHY=""
 VSOCK_CID="${TBOX_E2E_VSOCK_CID:-$((SSH_PORT + 1000))}"
 VSOCK_SSH_KEY="${OUTPUT_DIR}/vsock-ssh-key"
 VSOCK_ARGS=()
+# The guest's whole journal, in journal export format (grep '^MESSAGE=').
+GUEST_JOURNAL="${OUTPUT_DIR}/guest-journal.export"
+GUEST_JOURNAL_PID=""
 
 use_tcp_transport() {
 	SSH_TRANSPORT="tcp"
@@ -1063,6 +1066,14 @@ setup_vsock() {
 		-smbios "type=11,value=io.systemd.credential.binary:ssh.ephemeral-authorized_keys-all=${pub_b64}"
 	)
 	echo "==> vsock SSH fallback armed (guest-cid=${VSOCK_CID})"
+
+	# When sshd closes a login before its banner, only the guest journal says
+	# why, and it does not reach the serial console. journald (v256+) sends it
+	# to the host (CID 2) on request; the kernel command line stays unmodified.
+	# The port is the CID's number, so concurrent runs do not collide.
+	socat -u "VSOCK-LISTEN:${VSOCK_CID},fork" STDOUT >>"$GUEST_JOURNAL" 2>/dev/null &
+	GUEST_JOURNAL_PID=$!
+	VSOCK_ARGS+=(-smbios "type=11,value=io.systemd.credential:journal.forward_to_socket=vsock:2:${VSOCK_CID}")
 }
 setup_vsock
 
@@ -1175,6 +1186,9 @@ cleanup_vm() {
 	if [[ -n "${WATCHDOG_PID:-}" ]]; then
 		kill "$WATCHDOG_PID" 2>/dev/null || true
 	fi
+	if [[ -n "${GUEST_JOURNAL_PID:-}" ]]; then
+		kill "$GUEST_JOURNAL_PID" 2>/dev/null || true
+	fi
 	if [[ "$KEEP_VM" -eq 1 ]]; then
 		echo "==> --keep-vm set; VM left running (monitor: ${MONITOR_SOCK})"
 		return
@@ -1234,6 +1248,7 @@ _agent_debug_instructions() {
 	echo "Read these first, in this order:"
 	echo "  serial.log                     guest kernel + systemd console AND the"
 	echo "                                 forwarded journal (each unit's own stderr)"
+	echo "  guest-journal.export           the guest journal over vsock (when armed)"
 	echo "  installed-serial.log           the same for the post-install boot (LUKS/install modes)"
 	echo "  current-phase.txt              which phase was in flight when it died"
 	echo "  boot-diagnostics.txt           failed-unit status/journal/coredump, when"
@@ -2518,6 +2533,15 @@ run_install_generic() {
 	return 4
 }
 
+# The guest's own account of a failed login, from the forwarded journal.
+echo_guest_sshd_journal() {
+	echo "--- guest-side sshd messages from $(basename "$GUEST_JOURNAL") ---" >&2
+	LC_ALL=C awk 'BEGIN { RS = ""; FS = "\n" }
+		/(SYSLOG_IDENTIFIER|_SYSTEMD_UNIT|UNIT)=sshd/ {
+			for (i = 1; i <= NF; i++) if ($i ~ /^MESSAGE=/) print substr($i, 9)
+		}' "$GUEST_JOURNAL" 2>/dev/null | tail -n 30 >&2 || true
+}
+
 # Run bootc install-to-disk via SSH, then reboot and verify the installed system.
 # This replaces the Anaconda kickstart approach (TunaOS uses bootc, not anaconda).
 run_install() {
@@ -2549,6 +2573,7 @@ run_install() {
 		echo "--- guest-side sshd evidence from serial ---" >&2
 		grep -aiE "ssh\.service|sshd|host keys" "$SERIAL_LOG" 2>/dev/null |
 			tr -d '\r' | tail -10 >&2 || true
+		echo_guest_sshd_journal
 		return 5
 	}
 
