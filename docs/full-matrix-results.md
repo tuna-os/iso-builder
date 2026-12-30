@@ -247,6 +247,25 @@ that the harness boots, and changes no LUKS or reboot check. No VM has run this
 change. The next `only=bluefin-dakota` run on `main` must show whether the login
 now succeeds, and what the install and reboot then do.
 
+### Dakota install failure in run 52820575630
+
+[52820575630](https://github.com/tuna-os/iso-builder/actions/runs/52820575630)
+(`ci.yml` on `main`, `run_full=true`, `only=bluefin-dakota`), after the host key
+fix. The fix worked: the harness reached the live system over SSH. The install
+then failed:
+
+```text
+Bootloader: systemd
+error: Installing to disk: bootupd is required for ostree-based installs
+```
+
+The generic install path (`run_install_generic`) ran `bootc install to-disk`
+without probing the image backend. It now runs the same probe as the fisherman
+path on the pulled image. For a composefs-native image it adds
+`--composefs-backend --bootloader systemd`, and for a sealed image
+`--filesystem ext4`. No VM has run this change. The next `only=bluefin-dakota`
+run on `main` must show what the install and reboot then do.
+
 ## What is still open
 
 - Of the 5 findings, 3 have since passed a browser build and a live boot:
@@ -256,10 +275,10 @@ now succeeds, and what the install and reboot then do.
   `ublue-os/aurora:stable`
   ([#823](https://github.com/tuna-os/iso-builder/issues/823)). For aurora, no
   run recorded in this file has measured the longer inspect limit.
-- `projectbluefin/dakota:stable`: the latest recorded run fails at
-  `verify-guest`, because
-  [the guest's sshd had no host key](#dakota-host-keys-in-run-52806477808). The
-  harness fix for that has not run yet. No run has measured the encrypted
+- `projectbluefin/dakota:stable`: the latest recorded run reaches the live
+  system over SSH, then
+  [`bootc install` fails for lack of bootupd](#dakota-install-failure-in-run-52820575630).
+  The harness fix for that has not run yet. No run has measured the encrypted
   install and reboot. It is still tracked in
   [#822](https://github.com/tuna-os/iso-builder/issues/822).
 - The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a

@@ -2397,6 +2397,32 @@ run_install_generic() {
 		return 3
 	fi
 
+	# Ask the pulled image which backend it needs, as run_install does: bootc
+	# refuses to install a composefs-native image on the ostree/bootupd path
+	# (run 52820575630). The probe goes over stdin to spare it SSH quoting.
+	local probe backend backend_flags=""
+	if ! probe=$(timeout 300 "${ssh_cmd[@]}" "sudo podman run -i --rm --entrypoint= ${imgref} sh -s" <<<"$TUNAOS_BACKEND_PROBE_SH"); then
+		echo "ERROR: could not probe ${imgref} for its bootc backend" >&2
+		return 3
+	fi
+	echo "==> image probe: $(tr '\n' ' ' <<<"$probe")"
+	backend=$(sed -n 's/^BACKEND=//p' <<<"$probe")
+	case "$backend" in
+	composefs-native) backend_flags="--composefs-backend --bootloader systemd" ;;
+	ostree) ;;
+	unknown) echo "==> image backend is unknown; keeping the default install options" ;;
+	*)
+		echo "ERROR: could not probe ${imgref} for its bootc backend (no answer)" >&2
+		return 3
+		;;
+	esac
+	# Sealed composefs needs fs-verity, which the default XFS root lacks. As in
+	# run_install, this is independent of the backend.
+	if [[ "$backend" != "unknown" ]] && grep -q '^SEALED=1$' <<<"$probe"; then
+		backend_flags+=" --filesystem ext4"
+	fi
+	echo "==> bootc install backend options: ${backend_flags:-none}"
+
 	local block_setup="" luks_cfg_mount=""
 	if [[ "$LUKS" -eq 1 ]]; then
 		block_setup="--block-setup tpm2-luks"
@@ -2444,7 +2470,7 @@ run_install_generic() {
 		${luks_cfg_mount} \
 		--security-opt label=type:unconfined_t \
 		${imgref} \
-		bootc install to-disk --wipe ${block_setup} \
+		bootc install to-disk --wipe ${block_setup} ${backend_flags} \
 		--karg tunaos.countme=0 --karg console=ttyS0,115200n8 --karg rd.plymouth=0 --karg plymouth.enable=0 \
 		--karg systemd.journald.forward_to_console=1 \
 		/dev/vda 2>&1" 2>&1 | tee -a "${SERIAL_LOG}"; then
