@@ -101,6 +101,34 @@ only.
   failure summary has no `serial:` lines. The next run of this cell should show
   them.
 
+## Run after the tacklebox bump
+
+- Date (UTC): 2026-12-30
+- Run: [52769435925](https://github.com/tuna-os/iso-builder/actions/runs/52769435925) (`workflow_dispatch` on `main`),
+  after [#846](https://github.com/tuna-os/iso-builder/pull/846) (commit
+  [`f0ec53c`](https://github.com/tuna-os/iso-builder/commit/f0ec53c), the tacklebox bump) merged
+- Green: 1. Red: 1.
+
+This run does not change the sweep's table or totals, which describe the sweep
+only.
+
+- `yellowfin:gnome` (`yellowfin-gnome`): the full-matrix cell was green. This
+  proves a browser build and a live boot only, not an encrypted install or a
+  reboot.
+- `projectbluefin/dakota:stable` (`bluefin-dakota`): red at the `verify-guest`
+  step. The browser build passed (9.5 GiB ISO), and the `live-desktop` screen
+  checkpoint passed. The `installed-login`, `installed-desktop` and later
+  installed-system frames were missing. The guest SSH checks failed
+  (`ERROR: SSH not available`). The serial log has a
+  `Failed to start dakota-secure-boot… chain on the EFI system partition.` line.
+  The run got further than
+  [51331332397](https://github.com/tuna-os/iso-builder/actions/runs/51331332397),
+  which stopped on the `/sysroot` mount failure. It is not proven that the
+  tacklebox bump caused that change. The cause of the new failure is not
+  established, nor is it established that the secure-boot line caused it, or
+  which boot or install stage that line came from
+  ([#822](https://github.com/tuna-os/iso-builder/issues/822)).
+
 ## What is still open
 
 - Of the 5 findings, 3 have since passed a browser build and a live boot:
@@ -110,6 +138,9 @@ only.
   `ublue-os/aurora:stable`
   ([#823](https://github.com/tuna-os/iso-builder/issues/823)). For aurora, no
   run recorded in this file has measured the longer inspect limit.
+- `projectbluefin/dakota:stable`: the latest run now fails at `verify-guest`, as
+  [recorded above](#run-after-the-tacklebox-bump), and is still tracked in
+  [#822](https://github.com/tuna-os/iso-builder/issues/822).
 - The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a
   qualification receipt. This is not a pass and not an approved exception.
 - These runs did not measure encrypted install and reboot for any of the 77
