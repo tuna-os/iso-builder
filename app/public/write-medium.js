@@ -8,7 +8,7 @@
  *
  * The engine export this module calls is `tboxWriteMedium` in
  * `tacklebox/cmd/tbwasm/writemedium.go` (landed in tuna-os/tacklebox#513,
- * pinned at v0.2.0 in `native/go.mod`):
+ * pinned in `native/go.mod`):
  *
  *   result = await tboxWriteMedium(
  *     ref,            // digest-pinned registry ref ("<relayHost>/<repo>@sha256:...")
