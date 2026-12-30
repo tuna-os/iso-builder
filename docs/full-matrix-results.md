@@ -116,18 +116,63 @@ only.
   proves a browser build and a live boot only, not an encrypted install or a
   reboot.
 - `projectbluefin/dakota:stable` (`bluefin-dakota`): red at the `verify-guest`
-  step. The browser build passed (9.5 GiB ISO), and the `live-desktop` screen
-  checkpoint passed. The `installed-login`, `installed-desktop` and later
-  installed-system frames were missing. The guest SSH checks failed
-  (`ERROR: SSH not available`). The serial log has a
-  `Failed to start dakota-secure-boot… chain on the EFI system partition.` line.
-  The run got further than
-  [51331332397](https://github.com/tuna-os/iso-builder/actions/runs/51331332397),
-  which stopped on the `/sysroot` mount failure. It is not proven that the
-  tacklebox bump caused that change. The cause of the new failure is not
-  established, nor is it established that the secure-boot line caused it, or
-  which boot or install stage that line came from
-  ([#822](https://github.com/tuna-os/iso-builder/issues/822)).
+  step. The browser build passed (9.5 GiB ISO). This is an open failure, not an
+  approved exception
+  ([#822](https://github.com/tuna-os/iso-builder/issues/822)). See
+  [the diagnosis](#dakota-ssh-failure-in-run-52769435925).
+
+### Dakota SSH failure in run 52769435925
+
+This comes from the `full-bluefin-dakota-diag` artifact of the run. The cell was
+not measured again.
+
+The failed boot is the live system, before any install. The harness reported
+`ERROR: SSH not available`, from the first SSH wait in `run_install`. The
+artifact agrees:
+
+- `luks-evidence.log` holds only `TUNAOS_LUKS_E2E_INSTALL_STARTED luks=1`. The
+  harness writes that line just before the SSH wait.
+- `serial.log` holds one boot and no `bootc install` output. There is no
+  `installed-serial.log`. The `installed-login` and later frames are missing
+  because no install ran.
+
+The live boot itself came up. `10-ready.png` shows the "Welcome to Bluefin"
+dialog, and `serial.log` has:
+
+```text
+[  OK  ] Listening on sshd-unix-local.socke…temd-ssh-generator, AF_UNIX Local).
+[  OK  ] Listening on sshd-vsock.socket - O… (systemd-ssh-generator, AF_VSOCK).
+[  OK  ] Reached target ssh-access.target - SSH Access Available.
+[FAILED] Failed to start dakota-secure-boot… chain on the EFI system partition.
+[   18.796932] sh[1950]: TBOX_LIVE_READY uptime=18.79
+Try contacting this VM's SSH server via 'ssh vsock%3222' from host.
+bluefin login:
+```
+
+- Proven: the guest had an AF_VSOCK SSH listener, and its CID, 3222, is the one
+  the harness sets for its vsock fallback (SSH port 2222 plus 1000).
+- Proven: `dakota-secure-boot-update.service` failed in the live boot. It is the
+  only `[FAILED]` line. The boot continued to a login prompt. Nothing shows that
+  this failure caused the SSH failure.
+- Not proven: why SSH failed. `serial.log` has no line about an SSH connection
+  or about the import of the SMBIOS credentials
+  (`ssh.authorized_keys.root`, `ssh.ephemeral-authorized_keys-all`). That
+  absence does not show whether either happened. The client errors went only to
+  the harness output, which the artifact did not contain.
+- Not established: whether the fault is in this repository's harness or in the
+  Dakota image.
+
+Next measurement: a `run_full=true`, `only=bluefin-dakota` run on `main`. The
+artifact now holds the harness output as
+`luks-verify-bluefin-dakota/guest-verify.log`. Read its `vsock SSH fallback`
+line, its `ERROR: SSH check failed:` lines (the `tcp:` and `vsock:` reasons) and
+the `ssh -vvv` output. That `ssh -vvv` attempt uses TCP only, so the `vsock:`
+reason is the one that describes the fallback.
+
+The run got further than
+[51331332397](https://github.com/tuna-os/iso-builder/actions/runs/51331332397),
+which stopped on the `/sysroot` mount failure. It is not proven that the
+tacklebox bump caused that change.
 
 ## What is still open
 
@@ -138,8 +183,9 @@ only.
   `ublue-os/aurora:stable`
   ([#823](https://github.com/tuna-os/iso-builder/issues/823)). For aurora, no
   run recorded in this file has measured the longer inspect limit.
-- `projectbluefin/dakota:stable`: the latest run now fails at `verify-guest`, as
-  [recorded above](#run-after-the-tacklebox-bump), and is still tracked in
+- `projectbluefin/dakota:stable`: the latest run fails at `verify-guest`,
+  because [SSH to the live system failed](#dakota-ssh-failure-in-run-52769435925).
+  It is still tracked in
   [#822](https://github.com/tuna-os/iso-builder/issues/822).
 - The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a
   qualification receipt. This is not a pass and not an approved exception.
