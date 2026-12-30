@@ -213,6 +213,40 @@ under `guest-side sshd messages from guest-journal.export`. If there are none,
 search the file for `sshd-vsock`. An absent or empty file means the guest did
 not forward its journal.
 
+### Dakota host keys in run 52806477808
+
+[52806477808](https://github.com/tuna-os/iso-builder/actions/runs/52806477808)
+(`ci.yml` on `main`, `run_full=true`, `only=bluefin-dakota`) failed again at
+`verify-guest`, before any install. `guest-verify.log` still ends in
+`ERROR: SSH not available`, and this time it holds the guest's own reason:
+
+```text
+Starting sshd-generated@25-4172-3222:22-2:1748974165.service - OpenSSH Per-Connection Server Daemon (vsock:2:1748974165)...
+sshd: no hostkeys available -- exiting.
+sshd-generated@25-4172-3222:22-2:1748974165.service: Deactivated successfully.
+```
+
+`guest-journal.export` has that sshd line 30 times. It also shows that the
+guest runs systemd 262.2, that it
+`Received regular credentials: journal.forward_to_socket, ssh.authorized_keys.root, ssh.ephemeral-authorized_keys-all, tunaos.e2e`,
+and that the server is `/usr/bin/sshd -i`.
+
+- Proven: the vsock connection reached sshd in the guest, and sshd exited
+  because it had no host key.
+- Proven: the guest imported the harness's SSH credentials.
+- Likely, not proven: the Dakota image ships no host key and only its
+  `sshd.service` path would generate one, which the generated per-connection
+  units do not use. The journal shows no key generation.
+- Not proven: that `dakota-secure-boot-update.service`, which failed again, is
+  unrelated. Nothing connects it to SSH.
+
+The harness now passes one more SMBIOS credential,
+`systemd.unit-dropin.sshd-vsock.socket`, which makes the socket run
+`ssh-keygen -A` before it listens. It creates only missing keys, in the guest
+that the harness boots, and changes no LUKS or reboot check. No VM has run this
+change. The next `only=bluefin-dakota` run on `main` must show whether the login
+now succeeds, and what the install and reboot then do.
+
 ## What is still open
 
 - Of the 5 findings, 3 have since passed a browser build and a live boot:
@@ -222,9 +256,11 @@ not forward its journal.
   `ublue-os/aurora:stable`
   ([#823](https://github.com/tuna-os/iso-builder/issues/823)). For aurora, no
   run recorded in this file has measured the longer inspect limit.
-- `projectbluefin/dakota:stable`: the latest run fails at `verify-guest`,
-  because [SSH to the live system failed](#dakota-ssh-failure-in-run-52789406680).
-  It is still tracked in
+- `projectbluefin/dakota:stable`: the latest recorded run fails at
+  `verify-guest`, because
+  [the guest's sshd had no host key](#dakota-host-keys-in-run-52806477808). The
+  harness fix for that has not run yet. No run has measured the encrypted
+  install and reboot. It is still tracked in
   [#822](https://github.com/tuna-os/iso-builder/issues/822).
 - The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a
   qualification receipt. This is not a pass and not an approved exception.
