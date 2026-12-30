@@ -329,7 +329,9 @@ def run_guest_recipe(tmp_path, qualify, harness_script):
                                'exec env -i PATH="$PATH" "$@"\n')
     (bins / 'sudo').chmod(0o755)
     (tmp_path / 'a.iso').touch()
-    return subprocess.run(['just', 'full-guest-verify'], cwd=ROOT, text=True, capture_output=True,
+    # The recipe writes luks-verify-<slug>/ into its working directory, so not the checkout.
+    just = ['just', '--justfile', str(ROOT / 'justfile'), '--working-directory', str(tmp_path), 'full-guest-verify']
+    return subprocess.run(just, cwd=tmp_path, text=True, capture_output=True,
                           env={**os.environ, 'PATH': f'{bins}:{os.environ["PATH"]}', 'SLUG': 'a', 'QUALIFY': qualify,
                                'RUNNER_TEMP': str(tmp_path), 'GITHUB_WORKSPACE': str(tmp_path),
                                'TBOX_E2E_IMAGE': 'org/image:tag'})
@@ -368,6 +370,20 @@ def test_guest_check_saves_the_harness_output_and_keeps_its_exit_code(tmp_path, 
     assert (tmp_path / 'guest-verify-a.log').read_text().splitlines() == ['to-stdout', 'ERROR: to-stderr']
     assert 'to-stdout' in r.stdout and 'ERROR: to-stderr' in r.stdout
     assert 'completed successfully' not in r.stdout
+
+
+@pytest.mark.skipif(shutil.which('just') is None, reason='just not installed')
+@pytest.mark.parametrize('qualify', ['true', 'false'])
+@pytest.mark.parametrize('status', [0, 5])
+def test_guest_harness_output_is_copied_into_the_diagnostics_dir(tmp_path, qualify, status):
+    """#822: the vsock and `ssh -vvv` lines are only in this log, and the artifact takes luks-verify-<slug>/."""
+    r = run_guest_recipe(tmp_path, qualify,
+                         f'#!/bin/sh\necho to-stdout\necho "ERROR: to-stderr" >&2\nexit {status}\n')
+    assert r.returncode == status, r.stderr
+    copy = tmp_path / 'luks-verify-a/guest-verify.log'
+    assert copy.read_text().splitlines() == ['to-stdout', 'ERROR: to-stderr']
+    # ci-failure-summary.py still reads the original.
+    assert (tmp_path / 'guest-verify-a.log').read_text() == copy.read_text()
 
 
 def test_harness_watchdog_does_not_hold_the_output_pipe_open():

@@ -268,6 +268,16 @@ full-guest-verify:
     # scripts/ci-failure-summary.py shows this log's errors (#126). pipefail
     # keeps the harness's exit code through tee.
     guest_log="${RUNNER_TEMP}/guest-verify-${SLUG}.log"
+    # The diagnostics artifact uploads luks-verify-<slug>/, not RUNNER_TEMP, so
+    # copy the log there however the harness ends (#822). The harness runs as
+    # root and owns that directory. The trap keeps the recipe's exit status.
+    copy_guest_log() {
+      [ -f "$guest_log" ] || return 0
+      { sudo mkdir -p "luks-verify-${SLUG}" &&
+        sudo install -m 0644 "$guest_log" "luks-verify-${SLUG}/guest-verify.log"; } ||
+        echo "::warning::could not copy the guest harness log into luks-verify-${SLUG}/"
+    }
+    trap copy_guest_log EXIT
 
     # Qualification targets boot as a user's medium would (--published:
     # readiness by pixels, no sshd). The strict offline-GUI contract needs
