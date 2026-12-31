@@ -307,6 +307,8 @@ run on `main` must show what the install and reboot then do.
   `strict_roundtrip_test` run with `strict_install_mode=both` measures it, one
   edition per run. For older evidence, see the
   [catalog receipts](#encrypted-install-and-reboot-catalog-receipts).
+  The [qualification plan](qualification-plan.md) batches the editions that
+  have no direct receipt.
 
 ## Encrypted install and reboot: catalog receipts
 
