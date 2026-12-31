@@ -43,7 +43,8 @@ causes are not established**, except for `projectbluefin/dakota:stable`; for
   reached the 20-minute inspect limit while layers were still being processed
   (part 216 of 256). This sweep did not capture its own error, so the same cause
   is likely here but not proven
-  ([#823](https://github.com/tuna-os/iso-builder/issues/823)).
+  ([#823](https://github.com/tuna-os/iso-builder/issues/823)). It passed later:
+  see the [aurora run](#aurora-run-51581900579).
 
 ## Re-run of the 5 findings
 
@@ -68,7 +69,8 @@ encrypted install or a reboot. Why they passed this time is not established.
   inspect limit at `Downloading the system (part 221 of 256)`. The 5-minute stall
   watchdog had not fired, so the evidence points to slow progress, not a dead
   engine. Inspect may now take 40 minutes, within the same 90-minute total for
-  inspect and build. No run has measured that change yet.
+  inspect and build. The cell passed later: see the
+  [aurora run](#aurora-run-51581900579).
 - `projectbluefin/dakota:stable`: red. It failed again; the cause was not
   established in this run. After
   [#828](https://github.com/tuna-os/iso-builder/pull/828), a later run on `main`
@@ -100,6 +102,21 @@ only.
   before [#830](https://github.com/tuna-os/iso-builder/pull/830) merged, so its
   failure summary has no `serial:` lines. The next run of this cell should show
   them.
+
+## Aurora run 51581900579
+
+- Date (UTC): 2026-12-24
+- Run: [51581900579](https://github.com/tuna-os/iso-builder/actions/runs/51581900579) (`ci.yml` on `main`)
+- Commit: [`009a9a016ee2e936364fd25f115c5d671ebcfe0e`](https://github.com/tuna-os/iso-builder/commit/009a9a016ee2e936364fd25f115c5d671ebcfe0e)
+- Green: `ublue-os/aurora:stable` (`aurora-stable`).
+
+This run does not change the sweep's table or totals, which describe the sweep
+only. `aurora-stable` is a `qualify: false` reference cell, so its guest step
+installs with LUKS and reboots the installed system (`full-guest-verify` in the
+[justfile](../justfile)). The run is older than the tacklebox bump
+[`f0ec53c`](https://github.com/tuna-os/iso-builder/commit/f0ec53c)
+([#846](https://github.com/tuna-os/iso-builder/pull/846)), so it does not
+measure the current engine.
 
 ## Run after the tacklebox bump
 
@@ -269,21 +286,129 @@ run on `main` must show what the install and reboot then do.
 
 ## What is still open
 
-- Of the 5 findings, 3 have since passed a browser build and a live boot:
-  `yellowfin:gnome-nvidia`, `marlin:kde-nvidia` and `marlin:niri`.
-- `ublue-os/aurora:stable` is still open
-  ([#823](https://github.com/tuna-os/iso-builder/issues/823)). No run recorded in
-  this file has measured the longer inspect limit.
+- Of the 5 findings, 4 have since passed: `yellowfin:gnome-nvidia`,
+  `marlin:kde-nvidia` and `marlin:niri` passed a browser build and a live boot,
+  and `ublue-os/aurora:stable` passed with a LUKS install and reboot in
+  [run 51581900579](#aurora-run-51581900579).
 - `projectbluefin/dakota:stable` is not green and its encrypted install and
   reboot are unmeasured. It is a
   [documented exception](#documented-exception-bluefin-dakota), not a pass.
+- A new `run_full` sweep is due: the tacklebox bump
+  [`f0ec53c`](https://github.com/tuna-os/iso-builder/commit/f0ec53c)
+  ([#846](https://github.com/tuna-os/iso-builder/pull/846)) requires one (see
+  [Freshness](#freshness)), and this file records no full sweep since. That
+  sweep also ends the dakota exception.
 - The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a
   qualification receipt. This is not a pass and not an approved exception.
+  [#833](https://github.com/tuna-os/iso-builder/issues/833) covers the strict
+  measurement of `guppy:gnome`.
 - These runs did not measure encrypted install and reboot for any of the 77
-  TunaOS editions. Only a `strict_roundtrip_test` run with
-  `strict_install_mode=both` measures it, one edition per run.
+  TunaOS editions, so it is not established for current `main`. Only a
+  `strict_roundtrip_test` run with `strict_install_mode=both` measures it, one
+  edition per run. For older evidence, see the
+  [catalog receipts](#encrypted-install-and-reboot-catalog-receipts).
   The [qualification plan](qualification-plan.md) batches the editions that
   have no direct receipt.
+
+## Encrypted install and reboot: catalog receipts
+
+This section comes from `app/public/catalog-snapshot.json`: the `linux/amd64`
+targets that match the 77 TunaOS refs in `e2e/editions.json`.
+
+A direct receipt requires a plain leg and a LUKS leg, each with a cold boot and
+a warm boot
+([`build-qualification-receipt.py`](../scripts/build-qualification-receipt.py)).
+
+These receipts are older evidence, from before the 2026-12-22 sweep and the
+tacklebox bump. The sweep did not produce them, and they do not show that
+current `main` passes. The catalog check is
+[not cryptographic verification of a receipt](QUALIFICATION.md#incomplete-catalog-provenance).
+
+| Receipt | Editions |
+|---|---|
+| Direct | 41 |
+| Inherited only (not counted as measured) | 10 |
+| None | 26 |
+
+### Direct receipt (41)
+
+Status `qualified` with no `inheritedFrom`.
+
+| Edition | `qualifiedAt` |
+|---|---|
+| `yellowfin:gnome` | 2026-11-08 |
+| `bonito:kde` | 2026-11-19 |
+| `sailfin:gnome` | 2026-11-12 |
+| `flounder:xfce` | 2026-11-14 |
+| `flounder-sid:gnome` | 2026-11-14 |
+| `grouper:gnome` | 2026-11-12 |
+| `marlin:niri` | 2026-11-19 |
+| `skipjack:gnome` | 2026-11-11 |
+| `albacore:gnome` | 2026-11-15 |
+| `marlin:gnome` | 2026-11-06 |
+| `bonito:gnome` | 2026-11-06 |
+| `bonito-rawhide:gnome` | 2026-11-14 |
+| `gurnard:pantheon` | 2026-11-20 |
+| `yellowfin:gnome-hwe` | 2026-11-13 |
+| `albacore:gnome-hwe` | 2026-11-15 |
+| `skipjack:gnome-hwe` | 2026-11-12 |
+| `bonito:gnome-hwe` | 2026-11-13 |
+| `bonito:cosmic` | 2026-11-13 |
+| `marlin:cosmic` | 2026-11-15 |
+| `yellowfin:cosmic` | 2026-11-13 |
+| `albacore:cosmic` | 2026-11-16 |
+| `skipjack:cosmic` | 2026-11-12 |
+| `grouper:cosmic` | 2026-11-14 |
+| `bonito-rawhide:cosmic` | 2026-11-14 |
+| `bonito:niri` | 2026-11-22 |
+| `grouper:xfce` | 2026-11-14 |
+| `marlin:xfce` | 2026-11-16 |
+| `albacore:xfce` | 2026-11-20 |
+| `bonito:xfce` | 2026-11-13 |
+| `yellowfin:xfce` | 2026-11-20 |
+| `skipjack:xfce` | 2026-11-21 |
+| `bonito-rawhide:xfce` | 2026-11-14 |
+| `flounder-sid:xfce` | 2026-11-14 |
+| `yellowfin:kde` | 2026-11-15 |
+| `skipjack:kde` | 2026-11-16 |
+| `albacore:kde` | 2026-11-16 |
+| `marlin:kde` | 2026-11-16 |
+| `flounder:kde` | 2026-11-14 |
+| `grouper:kde` | 2026-11-14 |
+| `bonito-rawhide:kde` | 2026-11-19 |
+| `yellowfin:kde-hwe` | 2026-11-16 |
+
+### Inherited receipt only (10)
+
+These editions carry the receipt of another edition. Their own image was not
+measured.
+
+| Edition | Inherited from |
+|---|---|
+| `skipjack:gnome-nvidia` | `skipjack:gnome` |
+| `yellowfin:gnome-nvidia` | `yellowfin:gnome` |
+| `albacore:gnome-nvidia` | `albacore:gnome` |
+| `marlin:gnome-nvidia` | `marlin:gnome` |
+| `yellowfin:kde-nvidia` | `yellowfin:kde` |
+| `skipjack:kde-nvidia` | `skipjack:kde` |
+| `albacore:kde-nvidia` | `albacore:kde` |
+| `bonito:kde-nvidia` | `bonito:kde` |
+| `marlin:kde-nvidia` | `marlin:kde` |
+| `flounder:kde-nvidia` | `flounder:kde` |
+
+### No receipt (26)
+
+`bonito:gnome-nvidia`: `inherited-live-overlay-stale`.
+
+The other 25 are `no-qualification-receipt`:
+
+`grouper:gnome-zfs`, `guppy:gnome`, `marlin:gnome-cachyos`,
+`bonito-rawhide:gnome-hwe`, `sailfin:cosmic`, `wahoo:cosmic`,
+`hummingbird:cosmic`, `hummingbird:gnome`, `wahoo:gnome`, `yellowfin:niri`,
+`albacore:niri`, `skipjack:niri`, `sailfin:niri`, `bonito-rawhide:niri`,
+`sailfin:xfce`, `guppy:xfce`, `marlin:pantheon`, `sailfin:kde`,
+`flounder-sid:kde`, `guppy:kde`, `wahoo:kde`, `skipjack:kde-hwe`,
+`albacore:kde-hwe`, `marlin:kde-cachyos`, `flounder-sid:kde-nvidia`
 
 ## Documented exception: bluefin-dakota
 
@@ -303,9 +428,8 @@ approved it on the maintainer's behalf. It covers the reference cell
   `main` with a unit test, but this file records no VM run of it.
 - The encrypted install and reboot of this reference cell are therefore
   unmeasured. This sweep's evidence gives no assurance for that path.
-- `aurora-stable` is the other reference cell. It is tracked separately in
-  [#823](https://github.com/tuna-os/iso-builder/issues/823) and does not cover
-  this gap.
+- `aurora-stable` is the other reference cell. It passed in
+  [run 51581900579](#aurora-run-51581900579), which does not cover this gap.
 - The exception ends at the next `run_full` sweep that the
   [Freshness](#freshness) section requires (tacklebox bump, edition list change,
   or quarterly). That sweep must include this cell. A green result removes the
