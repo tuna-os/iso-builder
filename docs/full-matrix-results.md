@@ -116,9 +116,10 @@ only.
   proves a browser build and a live boot only, not an encrypted install or a
   reboot.
 - `projectbluefin/dakota:stable` (`bluefin-dakota`): red at the `verify-guest`
-  step. The browser build passed (9.5 GiB ISO). This is an open failure, not an
-  approved exception
-  ([#822](https://github.com/tuna-os/iso-builder/issues/822)). See
+  step. The browser build passed (9.5 GiB ISO). The failure was open at the time
+  of this run
+  ([#822](https://github.com/tuna-os/iso-builder/issues/822)); it is now a
+  [documented exception](#documented-exception-bluefin-dakota). See
   [the diagnosis](#dakota-ssh-failure-in-run-52769435925).
 
 ### Dakota SSH failure in run 52769435925
@@ -270,22 +271,46 @@ run on `main` must show what the install and reboot then do.
 
 - Of the 5 findings, 3 have since passed a browser build and a live boot:
   `yellowfin:gnome-nvidia`, `marlin:kde-nvidia` and `marlin:niri`.
-- 2 are still open: `projectbluefin/dakota:stable`
-  ([#822](https://github.com/tuna-os/iso-builder/issues/822)) and
-  `ublue-os/aurora:stable`
-  ([#823](https://github.com/tuna-os/iso-builder/issues/823)). For aurora, no
-  run recorded in this file has measured the longer inspect limit.
-- `projectbluefin/dakota:stable`: the latest recorded run reaches the live
-  system over SSH, then
-  [`bootc install` fails for lack of bootupd](#dakota-install-failure-in-run-52820575630).
-  The harness fix for that has not run yet. No run has measured the encrypted
-  install and reboot. It is still tracked in
-  [#822](https://github.com/tuna-os/iso-builder/issues/822).
+- `ublue-os/aurora:stable` is still open
+  ([#823](https://github.com/tuna-os/iso-builder/issues/823)). No run recorded in
+  this file has measured the longer inspect limit.
+- `projectbluefin/dakota:stable` is not green and its encrypted install and
+  reboot are unmeasured. It is a
+  [documented exception](#documented-exception-bluefin-dakota), not a pass.
 - The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a
   qualification receipt. This is not a pass and not an approved exception.
 - These runs did not measure encrypted install and reboot for any of the 77
   TunaOS editions. Only a `strict_roundtrip_test` run with
   `strict_install_mode=both` measures it, one edition per run.
+
+## Documented exception: bluefin-dakota
+
+Dated 2026-12-31, for
+[#822](https://github.com/tuna-os/iso-builder/issues/822). The hive-lite decider
+approved it on the maintainer's behalf. It covers the reference cell
+`bluefin-dakota` (`projectbluefin/dakota:stable`).
+
+- The cell is not green. This is not a pass or a qualification.
+- The latest run recorded in this file,
+  [52820575630](#dakota-install-failure-in-run-52820575630), built the ISO and
+  reached the live system over SSH. `bootc install` then failed for lack of
+  bootupd.
+- The harness fix for that
+  ([#855](https://github.com/tuna-os/iso-builder/pull/855), commit
+  [`7852c07`](https://github.com/tuna-os/iso-builder/commit/7852c07)) is on
+  `main` with a unit test, but this file records no VM run of it.
+- The encrypted install and reboot of this reference cell are therefore
+  unmeasured. This sweep's evidence gives no assurance for that path.
+- `aurora-stable` is the other reference cell. It is tracked separately in
+  [#823](https://github.com/tuna-os/iso-builder/issues/823) and does not cover
+  this gap.
+- The exception ends at the next `run_full` sweep that the
+  [Freshness](#freshness) section requires (tacklebox bump, edition list change,
+  or quarterly). That sweep must include this cell. A green result removes the
+  exception. A red result gets a new issue with the errors from
+  `guest-verify.log` and `serial.log` in `full-bluefin-dakota-diag`.
+- To measure it sooner, dispatch `ci.yml` on `main` with `run_full=true` and
+  `only=bluefin-dakota`.
 
 ## Gated by the catalog
 
