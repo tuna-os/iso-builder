@@ -282,6 +282,8 @@ run on `main` must show what the install and reboot then do.
 - These runs did not measure encrypted install and reboot for any of the 77
   TunaOS editions. Only a `strict_roundtrip_test` run with
   `strict_install_mode=both` measures it, one edition per run.
+  The [qualification plan](qualification-plan.md) batches the editions that
+  have no direct receipt.
 
 ## Documented exception: bluefin-dakota
 
