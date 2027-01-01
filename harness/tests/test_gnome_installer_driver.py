@@ -117,8 +117,8 @@ def execute(tmp_path, screens, mode='plain', digest=driver.BUNDLE_DIGEST,
         if not screens:
             raise driver.Unverified('fixture exhausted')
         return screens.pop(0)
-    def pointer(*args):
-        events.append(('click', args))
+    def pointer(*args, **kwargs):
+        events.append(('click', args, kwargs) if kwargs else ('click', args))
         if sum(event[0] == 'click' for event in events) == pointer_error_at:
             raise socket.timeout('simulated response missing after release')
         return True
@@ -2485,3 +2485,54 @@ def test_a_card_with_a_missing_row_is_named_with_what_was_read():
     del cards['Target disk'][1]
     with pytest.raises(driver.Unverified, match=r"ambiguous rows: Target disk: observed \['Target disk'\]"):
         driver.verify_summary_cards(cards, 'plain', GUPPY_REF)
+
+
+# Run 53098606219 (wahoo-gnome): a newer installer adds "What the install
+# changes" to the summary, so the Install button is no longer in its crop. The
+# 90x35 crop held blank card, which tesseract read as this one junk word.
+BELOW_THE_FOLD_TSV = (
+    'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n'
+    '5\t1\t1\t1\t1\t1\t0\t33\t90\t2\t8.776\tre\n')
+
+
+class SummaryWithoutInstallControl(FakeScreen):
+    def __init__(self, mode, section=True):
+        super().__init__('summary', mode=mode)
+        if section:
+            self.lines = self.lines + ['What the install changes']
+
+    def box(self, label):
+        if label == 'Install':
+            driver.ocr_rows(BELOW_THE_FOLD_TSV, strict=True)
+        return super().box(label)
+
+
+def screens_up_to_summary(mode):
+    if mode == 'plain':
+        return [FakeScreen('welcome'), FakeScreen('encryption')]
+    return [FakeScreen('welcome')] + [FakeScreen('encryption', encrypted=True) for _ in range(3)]
+
+
+def wheel_events(events):
+    return [e for e in events if e[0] == 'click' and len(e) == 3]
+
+
+@pytest.mark.parametrize('mode', ['plain', 'luks'])
+def test_install_control_below_the_fold_is_scrolled_to_for_evidence_and_never_pressed(tmp_path, mode):
+    screens = screens_up_to_summary(mode) + [SummaryWithoutInstallControl(mode), FakeScreen('unknown')]
+    rc, result, events = execute(tmp_path, screens, mode)
+    assert rc == 1 and not result['submit_attempted'] and not result['submitted']
+    assert 'summary page scrolls' in result['error']
+    assert 'uncertain OCR words' in result['error']
+    assert [e[2] for e in wheel_events(events)] == [{'buttons': 16}] * 8
+    assert 'submit-install' not in [c['action'] for c in result['clicks']]
+    assert events[-1] == ('capture', 'summary-scrolled')
+    # The passphrase leg keeps no frame or OCR text past password entry.
+    assert result['frames'][-1].get('private', False) is (mode == 'luks')
+
+
+def test_unreadable_install_control_without_the_new_section_does_not_scroll(tmp_path):
+    screens = screens_up_to_summary('plain') + [SummaryWithoutInstallControl('plain', section=False)]
+    rc, result, events = execute(tmp_path, screens)
+    assert rc == 1 and result['error'] == 'summary crop contains uncertain OCR words'
+    assert not wheel_events(events)

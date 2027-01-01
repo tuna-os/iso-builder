@@ -1273,6 +1273,23 @@ def drive(outdir, mode, vnc, capture, keys, type_text, installer_digest,
         attempt['transport'] = 'server-response'
         sleep(2)
 
+    def keep_scrolled_summary(screen):
+        """Wheel the summary to its end and capture it, pressing nothing.
+
+        Run 53098606219 (wahoo-gnome): the installer added "What the install
+        changes" to the summary and the Install button left its measured place.
+        Where it sits after scrolling is not measured yet, so this only records
+        the frame (the passphrase leg keeps it private).
+        """
+        point = [screen.width//2 + getattr(screen, 'layout_shift', 0), screen.height//2]
+        evidence['clicks'].append({'action': 'scroll-summary', 'state': screen.state,
+                                   'point': point, 'frame': [screen.width, screen.height]})
+        for _ in range(8):
+            if pointer(vnc, *point, screen.width, screen.height, buttons=16) is not True:
+                raise Unverified('pointer transport did not acknowledge the wheel')
+        sleep(2)
+        observe('summary-scrolled')
+
     def transition(previous, expected):
         for _ in range(12):
             screen = observe('await-' + expected)
@@ -1341,7 +1358,15 @@ def drive(outdir, mode, vnc, capture, keys, type_text, installer_digest,
         click(screen, 'Next', enabled=True)
         screen = transition('encryption', 'summary')
         verify_summary(screen, mode, source_ref, target_disk)
-        click(screen, 'Install', enabled=True)
+        try:
+            click(screen, 'Install', enabled=True)
+        except Unverified as exc:
+            if (evidence['submit_attempted']
+                    or not any(normal(line) == 'what the install changes' for line in screen.lines)):
+                raise
+            keep_scrolled_summary(screen)
+            raise Unverified('final Install control is not where it was measured and the '
+                             f'summary page scrolls ({exc}); nothing was submitted') from exc
         evidence['submitted'] = True
         entering_secret = False
         if private_frames is not None:
