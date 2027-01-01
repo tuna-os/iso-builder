@@ -54,6 +54,7 @@ class FakeScreen:
         text = next((text for text, b in self.rows if b == box), '')
         return FULL_LINES.get(text, text)
     button = nd.Screen.button
+    offers = nd.Screen.offers
     has = nd.Screen.has
     contains = nd.Screen.contains
     values_right = nd.Screen.values_right
@@ -76,6 +77,16 @@ def welcome(product="Marlin"):
     return page(1, "Welcome", [(f"Welcome to {product}", 520),
                                ("Install this system — no download required.", 480),
                                ("Get started", 600)])
+
+
+def welcome_live(product="Marlin", buttons=("Install now",)):
+    # OCR of the welcome frames of run 53065397134 (yellowfin-niri, the
+    # unthresholded pass; the product name substituted). The hint bar there
+    # has no Back, and the live page offers Try beside Install now.
+    return ([("Step 1 of 9 - Welcome", 43), (f"Welcome to {product}", 177),
+             ("Install this system — no download required", 171), (f"Try {product}", 213)]
+            + [(label, 351 + 200 * i) for i, label in enumerate(buttons)]
+            + [("Enter", 51), ("Continue", 97), ("Tab Next field", 175)])
 
 
 def session():
@@ -631,3 +642,58 @@ def test_garbled_live_line_is_read_again(tmp_path):
     frames[0:1] = [garbled, frames[0]]
     result, evidence, _, _ = run_install("plain", frames, tmp_path)
     assert result == 0, evidence.get("error")
+
+
+@pytest.mark.parametrize("buttons", [("Install now",), ("Get started",)])
+def test_either_welcome_button_is_pressed_and_never_try(tmp_path, buttons):
+    first = welcome_live(buttons=buttons)
+    result, evidence, _, _ = run_install("plain", frames_for("plain", product_frames=[first]), tmp_path)
+    assert result == 0, evidence.get("error")
+    click = evidence["clicks"][0]
+    assert click["action"] == nd.normal(buttons[0])
+    assert click["box"] == list(GridScreen(first, nd.classify).box(buttons[0]))
+
+
+def test_install_now_found_by_its_fill_when_ocr_misses_the_label(tmp_path):
+    # The label is dark on the fill, which the whole-frame passes can miss.
+    fill = (327, 504, 451, 560)
+
+    class Filled(GridScreen):
+        def __init__(self, rows, classify):
+            super().__init__(rows, classify)
+            self.blobs = [fill] if self.state == "welcome" else []
+
+        def crop_text(self, box):
+            return "Install now\n"
+
+    shown = iter(frames_for("plain", product_frames=[welcome_live(buttons=())]))
+    frames = {}
+
+    def capture(index, label, directory=None):
+        path = f"{directory or tmp_path}/frame-{index:02d}.png"
+        frames[path] = next(shown)
+        return path
+
+    nd.drive(tmp_path, "plain", "vnc", capture, lambda key: None, lambda text: None, nd.BUNDLE_DIGEST,
+             LUKS, USER, PASSWORD, screen_factory=lambda path: Filled(frames[path], nd.classify),
+             pointer=lambda *a, **k: True, sleep=lambda s: None, clock=lambda: 0.0)
+    evidence = json.loads((tmp_path / "walkthrough-niri.json").read_text())
+    assert evidence["completed"], evidence.get("error")
+    assert evidence["clicks"][0]["box"] == list(fill)
+
+
+@pytest.mark.parametrize("buttons,error", [
+    ((), "no single Get started button on the page: 0"),
+    (("Install now", "Install now"), "no single Install now button on the page: 2"),
+])
+def test_welcome_fails_closed_without_exactly_one_button(tmp_path, buttons, error):
+    result, evidence, _, clicks = run_install("plain", [welcome_live(buttons=buttons)], tmp_path)
+    assert result == 1
+    assert evidence["error"] == error
+    assert clicks == []
+
+
+@pytest.mark.parametrize("button", ["Install now", "Get started"])
+def test_classify_welcome_without_the_top_bar(button):
+    rows = [text for text, _ in welcome_live(buttons=(button,)) if not text.startswith("Step ")]
+    assert nd.classify(rows) == "welcome"

@@ -58,9 +58,9 @@ LIVE_LINE = 'Install this system — no download required.'
 
 
 # Theme.primary and Theme.error (DMS dark palette): the fill of every page's
-# own button, lilac for Get started/Continue/Restart now and the destructive
-# rose for Install. The label is dark on the fill, which the whole-frame
-# passes below never read; the button is found by its fill.
+# own button, lilac for Install now/Get started/Continue/Restart now and the
+# destructive rose for Install. The label is dark on the fill, which the
+# whole-frame passes below never read; the button is found by its fill.
 BUTTON_FILLS = ('rgb(208,188,255)', 'rgb(242,184,181)')
 BLOB = re.compile(r'^\s*\d+:\s+(\d+)x(\d+)\+(\d+)\+(\d+)\s+\S+\s+(\d+)\s+srgb\(255,255,255\)')
 
@@ -111,7 +111,8 @@ def classify(lines):
         return 'encryption'
     if 'destination' in text:
         return 'disk'
-    if 'get started' in text and any(line.startswith('welcome to ') for line in text):
+    # Live media offer "Install now" (beside "Try <product>"), else "Get started".
+    if ('install now' in text or 'get started' in text) and any(line.startswith('welcome to ') for line in text):
         return 'welcome'
     return 'unknown'
 
@@ -215,6 +216,10 @@ class Screen:
         if len(found) != 1:
             raise Unverified(f'expected one exact control label: {label}; got {len(found)}')
         return found[0]
+
+    def offers(self, label):
+        """Whether any reading, OCR row or filled button, shows this label."""
+        return self.has(label) or any(normal(self.crop_text(box)) == normal(label) for box in self.blobs)
 
     def button(self, label):
         """The page's own button: a filled primary-colour rectangle whose
@@ -388,7 +393,10 @@ def drive(outdir, mode, vnc, capture, keys, type_text, installer_digest, passwor
         else:
             raise Unverified('welcome page does not offer to install the running live system')
 
-        screen = next_page(screen, 'session', 'Get started')
+        # Live media replace "Get started" with "Install now" (the same action)
+        # and add "Try <product>", which quits the installer (yellowfin-niri run
+        # 53065397134). Bundles measured before that still say "Get started".
+        screen = next_page(screen, 'session', 'Install now' if screen.offers('Install now') else 'Get started')
         # Session: keyboard, language and time zone keep the live session's
         # values; Continue applies them (applySession) and moves on.
         screen = transition_slow(screen, 'source')
