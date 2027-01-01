@@ -2565,13 +2565,32 @@ run_install_generic() {
 	return 4
 }
 
-# The guest's own account of a failed login, from the forwarded journal.
+# The guest's own account of a failed login, from the forwarded journal: what
+# sshd said, and what anyone said about its keys. The failure summary picks up
+# the "sshd-evidence:" lines. Repeats that differ only in numbers (one per login
+# attempt) are dropped, so that they do not push the boot messages out.
 echo_guest_sshd_journal() {
 	echo "--- guest-side sshd messages from $(basename "$GUEST_JOURNAL") ---" >&2
 	LC_ALL=C awk 'BEGIN { RS = ""; FS = "\n" }
-		/(SYSLOG_IDENTIFIER|_SYSTEMD_UNIT|UNIT)=sshd/ {
-			for (i = 1; i <= NF; i++) if ($i ~ /^MESSAGE=/) print substr($i, 9)
+		{
+			sshd = /(SYSLOG_IDENTIFIER|_SYSTEMD_UNIT|UNIT)=sshd/
+			for (i = 1; i <= NF; i++) if ($i ~ /^MESSAGE=/) {
+				msg = substr($i, 9)
+				key = msg
+				gsub(/[0-9]+/, "", key)
+				if ((sshd || msg ~ /authorized_keys|[Cc]redential.*ssh|ssh.*[Cc]redential|comm="sshd/) && !seen[key]++)
+					print "sshd-evidence: journal: " msg
+			}
 		}' "$GUEST_JOURNAL" 2>/dev/null | tail -n 30 >&2 || true
+}
+
+# The same from the serial console, for a guest that forwarded no journal.
+echo_guest_sshd_serial() {
+	echo "--- guest-side sshd evidence from serial ---" >&2
+	grep -aiE "ssh\.service|sshd|host keys|authorized_keys|credential.*ssh" "$SERIAL_LOG" 2>/dev/null |
+		tr -d '\r' |
+		awk '{ key = $0; gsub(/[0-9]+/, "", key); if (!seen[key]++) print "sshd-evidence: serial: " $0 }' |
+		tail -n 10 >&2 || true
 }
 
 # Run bootc install-to-disk via SSH, then reboot and verify the installed system.
@@ -2602,9 +2621,7 @@ run_install() {
 			-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
 			-o ConnectTimeout=10 liveuser@127.0.0.1 -p "$SSH_PORT" true 2>&1 |
 			tail -30 >&2 || true
-		echo "--- guest-side sshd evidence from serial ---" >&2
-		grep -aiE "ssh\.service|sshd|host keys" "$SERIAL_LOG" 2>/dev/null |
-			tr -d '\r' | tail -10 >&2 || true
+		echo_guest_sshd_serial
 		echo_guest_sshd_journal
 		return 5
 	}

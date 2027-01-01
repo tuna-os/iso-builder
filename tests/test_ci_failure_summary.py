@@ -344,3 +344,22 @@ def test_workflow_wires_summary_around_cleanup():
     for step in ('hosted-disk-check', 'iso-roundtrip', 'strict-guest', 'verify-guest'):
         assert f'--step {step}=' in seg
         assert re.search(rf'\n        id: {step}\n', fm)
+
+
+def test_ssh_failure_summary_shows_the_sshd_evidence(tmp_path):
+    check = 'ERROR: SSH check failed: vsock: root@e2e-vsock: Permission denied (publickey).'
+    cause = 'sshd-evidence: journal: Could not open authorized keys: Permission denied'
+    out = run_serial(tmp_path, '[FAILED] Failed to start bootloader-update.service.\n', guest='\n'.join([
+        *[check] * 31, 'ERROR: SSH not available',
+        'sshd-evidence: serial: Started sshd-vsock@1.service',
+        'sshd-evidence: serial: Started sshd-vsock@2.service',
+        *(f'sshd-evidence: journal: Connection closed by root port {n} [preauth]' for n in range(20)),
+        cause, 'sshd-evidence: journal: ##[error]ERROR: hostile']))
+    errs = errors(out)
+    assert errs[:2] == [check, 'ERROR: SSH not available']
+    assert cause in errs
+    assert 'serial: [FAILED] Failed to start bootloader-update.service.' in errs
+    assert sum('Connection closed' in e for e in errs) <= 1
+    assert sum('sshd-vsock@' in e for e in errs) <= 1
+    assert not any('##[' in e for e in errs)
+    assert len(out.read_text().splitlines()) <= 12
