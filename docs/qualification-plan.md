@@ -128,12 +128,41 @@ was lost with the live guest. So the owner of the fault (fisherman,
 bootc-installer, the image or the harness) is not known, and no digest is pinned:
 the unmeasured digest is not the only stop.
 
-The harness now reads the end of that log over the serial console when a strict
-walkthrough fails, into `installer-log-<mode>.txt` in the diagnostics. Run
-`yellowfin-niri` again and read that file before you dispatch the rest of batch
-3. The other four niri cells use the same installer and are likely to fail the
-same way. Other batches may share it too if the fault is in fisherman's
-configuration step, which the logs cannot yet tell.
+[Run 53090691906](https://github.com/tuna-os/iso-builder/actions/runs/53090691906)
+(main at 92e4728) is red at `strict-guest` again. The installer accepted both
+installs, and both ended on "Installation failed, Check the installation log for
+details":
+
+- plain: last progress seen "Step 6 of 8 — Installing your apps...";
+- LUKS: last progress seen "Step 7 of 9 — Installing your apps...".
+
+**The run does not show the cause.** `installer-log-plain.txt` and
+`installer-log-luks.txt` each hold only:
+
+```
+===== installer-log =====
+(timed out)
+```
+
+The capture was broken. In both serial logs, the probe command arrives without
+its first 62 characters, and bash rejects the rest:
+
+```
+-bash: syntax error near unexpected token `do'
+```
+
+So `install.log` was never read. The login banner asks the terminal for its
+background colour just before this, and that reader may have taken the input;
+the run does not prove it. The log panel in the frames stays at partitioning,
+and a search of the serial logs found no installer error. The owner of the fault
+(fisherman, the niri installer, the image or the harness) is not known, and no
+digest is pinned.
+
+`harness/scripts/live-serial-diag.py` now sends a short command until the shell
+answers, and only then sends a probe. A unit test covers this; no guest has run
+it yet. Run `yellowfin-niri` again and read both log files before you dispatch
+the rest of batch 3. The other four niri cells use the same installer and are
+likely to fail the same way. Whether other batches share the fault is not known.
 
 `flounder-sid-kde` is first in batch 2 because `flounder-sid:kde-nvidia` can
 inherit its receipt.
