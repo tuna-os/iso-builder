@@ -383,6 +383,10 @@ def verify_restart_rows(rows):
         raise Unverified('completion control geometry is unverified')
     return 'Restart now'
 
+# The Install button's row once the summary is wheeled to its end (run
+# 53111087198, wahoo-gnome, plain leg). The page's end fixes it there.
+SCROLLED_INSTALL_Y = 520
+
 CARD_WIDTH = 900
 CARD_FILL = (250, 250, 251)
 
@@ -881,8 +885,10 @@ class Screen:
         """Read the exact destructive label only after full same-frame proof."""
         if not getattr(self, '_summary_verified', False):
             raise Unverified('final control needs the verified summary layout')
-        heading = self.summary_heading()
-        cx, cy = self.width//2, heading[1]+490
+        # verify_scrolled_summary proves the page that has no heading left.
+        cy = (SCROLLED_INSTALL_Y if getattr(self, '_scrolled', False)
+              else self.summary_heading()[1]+490)
+        cx = self.width//2
         left, top = cx-45, cy-20
         self._install_center = (cx, cy)
         if getattr(self, '_install_box_cache', None) is None:
@@ -1196,6 +1202,35 @@ def verify_summary(screen, mode, source_ref, target_disk=TARGET_DISK):
     screen._summary_verified = True
 
 
+def verify_scrolled_summary(screen):
+    """Prove the end of the summary page that "What the install changes" made.
+
+    Only for the frame taken right after verify_summary passed and the page was
+    wheeled down: the "Confirm installation" heading is off screen there, so
+    the frame does not classify as the summary. The rows around the Install
+    button, measured on run 53111087198, stand in for it.
+    """
+    if (screen.width, screen.height) != (1280, 800) or screen.state != 'unknown':
+        raise Unverified('scrolled summary framebuffer or state is unsupported')
+    changes = screen.box('What the install changes')
+    selected = screen.box('Selected image')
+    warning = 'Everything on /dev/vda is erased.'
+    erased = [box for text, box in screen.rows
+              if text == warning or _slash_misread(warning).fullmatch(text)]
+    if (len(erased) != 1
+            or any(device != '/dev/vda' for line in screen.lines
+                   for device in re.findall(r'/dev/[A-Za-z0-9]+', line))):
+        raise Unverified('scrolled summary erase line does not match the intended target')
+    if not (abs(changes[0]-352) <= 4 and changes[3] < erased[0][1]
+            and abs(erased[0][0]-367) <= 4 and abs(erased[0][1]-442) <= 4
+            and abs(selected[0]-352) <= 4 and abs(selected[1]-577) <= 4):
+        raise Unverified('scrolled summary layout is not the measured one')
+    if any(normal(line) == 'install' for line in screen.lines):
+        raise Unverified('unexpected additional full-frame Install control')
+    screen.state = 'summary'
+    screen._summary_verified = screen._scrolled = True
+
+
 def verify_progress_product(screen, product):
     """Bind a product-specific progress title to the already verified welcome."""
     heading = screen.progress_markers[0].removesuffix('...').removesuffix('…')
@@ -1273,13 +1308,12 @@ def drive(outdir, mode, vnc, capture, keys, type_text, installer_digest,
         attempt['transport'] = 'server-response'
         sleep(2)
 
-    def keep_scrolled_summary(screen):
-        """Wheel the summary to its end and capture it, pressing nothing.
+    def scroll_summary(screen):
+        """Wheel the summary to its end and take a fresh frame.
 
         Run 53098606219 (wahoo-gnome): the installer added "What the install
         changes" to the summary and the Install button left its measured place.
-        Where it sits after scrolling is not measured yet, so this only records
-        the frame (the passphrase leg keeps it private).
+        The passphrase leg keeps the frame private.
         """
         point = [screen.width//2 + getattr(screen, 'layout_shift', 0), screen.height//2]
         evidence['clicks'].append({'action': 'scroll-summary', 'state': screen.state,
@@ -1288,7 +1322,7 @@ def drive(outdir, mode, vnc, capture, keys, type_text, installer_digest,
             if pointer(vnc, *point, screen.width, screen.height, buttons=16) is not True:
                 raise Unverified('pointer transport did not acknowledge the wheel')
         sleep(2)
-        observe('summary-scrolled')
+        return observe('summary-scrolled')
 
     def transition(previous, expected):
         for _ in range(12):
@@ -1364,9 +1398,16 @@ def drive(outdir, mode, vnc, capture, keys, type_text, installer_digest,
             if (evidence['submit_attempted']
                     or not any(normal(line) == 'what the install changes' for line in screen.lines)):
                 raise
-            keep_scrolled_summary(screen)
-            raise Unverified('final Install control is not where it was measured and the '
-                             f'summary page scrolls ({exc}); nothing was submitted') from exc
+            try:
+                screen = scroll_summary(screen)
+                verify_scrolled_summary(screen)
+                click(screen, 'Install', enabled=True)
+            except Unverified as again:
+                if evidence['submit_attempted']:
+                    raise
+                raise Unverified('final Install control is not where it was measured and the '
+                                 f'summary page scrolls ({exc}); after scrolling: {again}; '
+                                 'nothing was submitted') from again
         evidence['submitted'] = True
         entering_secret = False
         if private_frames is not None:

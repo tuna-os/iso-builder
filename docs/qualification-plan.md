@@ -101,9 +101,6 @@ Neither leg pressed Install, so no install or reboot was measured.
   `summary-scrolled` and stops. It does not press anything, and the confidence
   floor is unchanged. Where the button sits after scrolling is **not measured**,
   so `wahoo-gnome` still cannot pass. No guest has run the scroll yet.
-- **Next:** run `wahoo-gnome` again, take the plain leg's `summary-scrolled`
-  frame, and measure the Install control from it. Other cells that ship this
-  installer bundle will stop the same way.
 - **Installer digest:** still
   `sha256:020299cea403ed4f3f7d0bbff54291101f253ea02eedaa1914c86ddafe5b4815`,
   still unmeasured. None is pinned: the walkthrough did not finish.
@@ -113,6 +110,33 @@ Neither leg pressed Install, so no install or reboot was measured.
   `~/.var/app/org.bootcinstaller.Installer/cache/bootc-installer/installer-debug.log`,
   and the capture now reads that file too. Whether it holds the full output of an
   install is not confirmed.
+
+[Run 53111087198](https://github.com/tuna-os/iso-builder/actions/runs/53111087198)
+(`wahoo-gnome`, main at 828b65c) is red at `strict-guest`. Both legs reached the
+summary, did not find Install at its old place, wheeled the page, captured
+`summary-scrolled` and stopped. Neither pressed Install, so no install or reboot
+was measured.
+
+- **Plain:** the card checks passed (target, XFS, no encryption, image, erase
+  warning). The scrolled frame shows the end of the page with Install centred at
+  (639,520). Tesseract 5.5.5 reads the label there, in the driver's 90x35 crop,
+  at confidence 84.6.
+- **LUKS:** the same stop. Its frames are private, so the button's place in that
+  leg is not measured.
+- **Installer log:** both captures worked. Each reads the GNOME installer's
+  `installer-debug.log` up to the confirm page: disk `/dev/vda`, filesystem
+  xfs, encryption `none` (plain) and `luks-passphrase` (LUKS), "plan binding
+  yes". They hold no install output, because nothing was submitted. The other
+  path they try, `org.tunaos.Installer*`, does not exist on this media.
+- **Harness change:** after the scroll, the driver now checks the fresh frame
+  (the "What the install changes" and "Selected image" headings and the
+  `/dev/vda` erase line at their places), then presses Install only if the exact
+  label and the enabled button are read at (639,520). Anything else is refused.
+  No guest has run this yet.
+- **Installer digest:** the same, still unmeasured. None is pinned: no
+  walkthrough has finished.
+- **Next:** run `wahoo-gnome` again. Other cells that ship this installer bundle
+  depend on the same change.
 
 The other four batch 1 cells do not share this cause in the same way. The GNOME
 driver expects btrfs for all four. Check the recipe each one boots with against
