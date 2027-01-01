@@ -21,7 +21,7 @@ stream a custom bootable ISO to local storage.
 - Native cross-platform desktop writer app (`native/`) implements multi-boot drive management across Linux, macOS, and Windows.
 - Browser streaming and OPFS quota management implemented (#47, #48, #49).
 - Browser build readiness verification ongoing (#126, full-matrix pipeline).
-- The [latest full-matrix sweep](docs/full-matrix-results.md) (run 53055952533, 2026-12-31 to 2027-01-01) finished all 79 editions: 50 were green, 26 were gated by the catalog, and [3 failed](docs/full-matrix-results.md#new-findings) for reasons not yet established (`ublue-os/aurora:stable`, `bonito:niri`, `skipjack:xfce`). `bluefin-dakota` passed with a LUKS install and reboot, which [ended its documented exception](docs/full-matrix-results.md#the-bluefin-dakota-exception-has-ended). The sweep does not measure the two later tacklebox bumps (#868, #872), so another is due (#126). Encrypted install and reboot is still not measured for the TunaOS cells.
+- The [latest full-matrix sweep](docs/full-matrix-results.md) (run 53055952533, 2026-12-31 to 2027-01-01) finished all 79 editions: 50 were green, 26 were gated by the catalog, and [3 failed](docs/full-matrix-results.md#new-findings) for reasons not yet established (`ublue-os/aurora:stable`, `bonito:niri`, `skipjack:xfce`). `bluefin-dakota` passed with a LUKS install and reboot, which [ended its documented exception](docs/full-matrix-results.md#the-bluefin-dakota-exception-has-ended). The sweep does not measure the later tacklebox bumps, so another is due (#126). Encrypted install and reboot is still not measured for the TunaOS cells.
 
 ### Priorities
 

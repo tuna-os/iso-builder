@@ -27,12 +27,14 @@ sweep and update this file:
 - after a change to the edition list (`e2e/editions.json`);
 - at least once per quarter.
 
-Another sweep is due now. After the commit of the latest sweep, `main` got two
-more tacklebox bumps:
+Another sweep is due now. After the commit of the latest sweep, `main` got
+further tacklebox bumps, in
 [`9f9f2dc`](https://github.com/tuna-os/iso-builder/commit/9f9f2dc)
-([#868](https://github.com/tuna-os/iso-builder/pull/868)) and
+([#868](https://github.com/tuna-os/iso-builder/pull/868)),
 [`85aa0a0`](https://github.com/tuna-os/iso-builder/commit/85aa0a0)
-([#872](https://github.com/tuna-os/iso-builder/pull/872)). The sweep does not
+([#872](https://github.com/tuna-os/iso-builder/pull/872)) and
+[`5a54d8b`](https://github.com/tuna-os/iso-builder/commit/5a54d8b)
+([#880](https://github.com/tuna-os/iso-builder/pull/880)). The sweep does not
 measure them.
 [#126](https://github.com/tuna-os/iso-builder/issues/126) tracks this.
 
@@ -42,9 +44,9 @@ These 3 editions failed although the catalog gate did not refuse them. In all
 three, the browser build passed and the `verify-guest` step failed. **The cause
 is not established for any of them.** The errors come from each job's failure
 summary. Each finding has its own issue:
-[#878](https://github.com/tuna-os/iso-builder/issues/878) for `skipjack:xfce`,
-and for the other two an issue filed from
-[#857](https://github.com/tuna-os/iso-builder/issues/857).
+[#876](https://github.com/tuna-os/iso-builder/issues/876) for `ublue-os/aurora:stable`,
+[#877](https://github.com/tuna-os/iso-builder/issues/877) for `bonito:niri` and
+[#878](https://github.com/tuna-os/iso-builder/issues/878) for `skipjack:xfce`.
 
 - `ublue-os/aurora:stable` (`aurora-stable`, 9.4 GiB ISO): cause not
   established. The harness reported `ERROR: SSH not available`, after
@@ -53,10 +55,12 @@ and for the other two an issue filed from
   in the summary). The serial log has
   `[FAILED] Failed to start bootloader-update.service - Update bootloader on boot.`
   This edition passed in [run 51581900579](#aurora-run-51581900579).
+  Issue: [#876](https://github.com/tuna-os/iso-builder/issues/876).
 - `bonito:niri` (`bonito-niri`, 12.9 GiB ISO): cause not established. The
   harness reported `ERROR: live session never painted — nothing to drive`. The
   serial log has the same `bootloader-update.service` failure. This edition
   passed in the [2026-12-22 sweep](#the-2026-12-22-sweep).
+  Issue: [#877](https://github.com/tuna-os/iso-builder/issues/877).
 - `skipjack:xfce` (`skipjack-xfce`, 10.2 GiB ISO): cause not established. The
   harness reported `ERROR: live session never painted — nothing to drive`. The
   serial log has
@@ -363,22 +367,23 @@ artifact for it.
   not known whether this image takes that branch.
 
 Next measurement: dispatch `ci.yml` on `main` with `run_full=true` and
-`only=skipjack-xfce`. `main` now pins tacklebox `cfc70ce`, so a green cell does
-not tell an intermittent failure from one that the engine bump removed. In both
-results, read `serial.log` in the diagnostics artifact: the time of the first
-kernel and userspace lines shows whether a 60 s gap exists, and the display
-manager lines show why a red cell stayed blank.
+`only=skipjack-xfce`. `main` now pins a later tacklebox that includes the
+`cfc70ce` change, so a green cell does not tell an intermittent failure from one
+that an engine bump removed. In both results, read `serial.log` in the
+diagnostics artifact: the time of the first kernel and userspace lines shows
+whether a 60 s gap exists, and the display manager lines show why a red cell
+stayed blank.
 
 ## What is still open
 
-- The 3 [new findings](#new-findings) of run 53055952533: `ublue-os/aurora:stable`,
-  `bonito:niri` and `skipjack:xfce`. Their causes are not established. The
-  `skipjack:xfce` issue is
-  [#878](https://github.com/tuna-os/iso-builder/issues/878), and no later run of
-  that cell is recorded (see its
-  [diagnosis](#skipjack-xfce-failure-in-run-53055952533)). The other two issues
-  were filed from [#857](https://github.com/tuna-os/iso-builder/issues/857).
-- A new `run_full` sweep is due after two more tacklebox bumps (see
+- The 3 [new findings](#new-findings) of run 53055952533. Their causes are not
+  established:
+  - `ublue-os/aurora:stable`: [#876](https://github.com/tuna-os/iso-builder/issues/876).
+  - `bonito:niri`: [#877](https://github.com/tuna-os/iso-builder/issues/877).
+  - `skipjack:xfce`: [#878](https://github.com/tuna-os/iso-builder/issues/878).
+    No later run of this cell is recorded (see its
+    [diagnosis](#skipjack-xfce-failure-in-run-53055952533)).
+- A new `run_full` sweep is due after the later tacklebox bumps (see
   [Freshness](#freshness)). [#126](https://github.com/tuna-os/iso-builder/issues/126)
   tracks it.
 - The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a
