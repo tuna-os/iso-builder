@@ -135,8 +135,36 @@ was measured.
   No guest has run this yet.
 - **Installer digest:** the same, still unmeasured. None is pinned: no
   walkthrough has finished.
-- **Next:** run `wahoo-gnome` again. Other cells that ship this installer bundle
-  depend on the same change.
+- **Next** (done in run 53121826084): run `wahoo-gnome` again.
+
+[Run 53121826084](https://github.com/tuna-os/iso-builder/actions/runs/53121826084)
+(`wahoo-gnome`, main at 5a54d8b) is red at `strict-guest`. Both legs scrolled the
+summary, pressed Install at (639,520) and then stopped with:
+
+```text
+not ok - strict GNOME GUI transaction: GUI did not transition from summary to progress
+```
+
+- **Plain:** the installer started the install (no encryption). The public frames
+  go from `Installing Wahoo...` at 0:00, 0% to 2:08, 24%.
+- **LUKS:** the installer started the install (`luks-passphrase`). The public
+  frames after submit go from 0:01, 0% to 2:10, 25%, and include
+  `Almost ready...`.
+- **Cause:** harness. The installer now shows a Cancel button under the progress
+  panel, which lifts the panel about 39px: title at y 487 (was 525-535), clock at
+  583, warning at 619, bar at 563-570. The driver classed each such frame as
+  `unknown`. The change that adds this note accepts that second place. It still
+  requires the title, warning, clock, percentage and bar from the same frame.
+- **Still unmeasured:** neither install finished while it was watched, so no done
+  page, reboot or installed system was seen. Whether the install ends within the
+  driver's observation bound is not known. The LUKS leg's scrolled button is now
+  measured by its accepted press.
+- **Installer digest:** the same
+  `sha256:020299cea403ed4f3f7d0bbff54291101f253ea02eedaa1914c86ddafe5b4815`.
+  None is pinned: no walkthrough has finished.
+- **Next:** an operator dispatches `wahoo-gnome` on `main` again. The other
+  batch 1 cells and the other cells that use the GNOME driver depend on this fix
+  where they ship this installer bundle.
 
 The other four batch 1 cells do not share this cause in the same way. The GNOME
 driver expects btrfs for all four. Check the recipe each one boots with against

@@ -706,11 +706,11 @@ class Screen:
         text, box = rows[0]
         return text, (left+box[0], top+box[1], left+box[2], top+box[3])
 
-    def _clock_from_band(self):
+    def _clock_from_band(self, shift=0):
         """The small grey elapsed clock is dropped by full-frame OCR on some
         fonts (grouper:gnome, run 42283316580: read as 'mi'). Read its measured
         band once, with the same preprocessing as the later marker crops."""
-        left, top, width, height = 335, 615, 95, 25
+        left, top, width, height = 335, 615 + shift, 95, 25
         with tempfile.NamedTemporaryFile(suffix='.png') as prepared:
             subprocess.run(['convert', str(self.path), '-crop', f'{width}x{height}+{left}+{top}',
                             '+repage', '-resize', '300%', '-alpha', 'off',
@@ -747,25 +747,31 @@ class Screen:
         titles = [(text, box) for text, box in self.rows if progress_title(text)]
         clocks = [(text, box) for text, box in self.rows
                   if re.fullmatch(r'(?:0|[1-9][0-9]{0,2}):[0-5][0-9] elapsed', text)]
-        if not clocks:
-            clocks = self._clock_from_band()
-        if len(titles) != 1 or len(clocks) != 1:
+        if len(titles) != 1:
             return
         heading, box = titles[0]
+        # Run 53121826084 (wahoo-gnome): a Cancel button below the panel lifts
+        # all of it about 39px (title y 487-488, clock 583, warning 619, bar 563-570).
+        shift = -39 if 486 <= box[1] <= 490 else 0
+        if not clocks:
+            clocks = self._clock_from_band(shift)
+        if len(clocks) != 1:
+            return
         clock, cbox = clocks[0]
         # gurnard:pantheon (run 43618745760): the page carries an "Installation
         # Video Coming Soon" banner, so the 20px title sits at y 543 instead of
         # 525-535; the rest of the panel (clock, ETA, warning) is unmoved.
-        if not (525 <= box[1] <= 545 and 20 <= box[3]-box[1] <= 32
+        top, ctop, cbottom = box[1]-shift, cbox[1]-shift, cbox[3]-shift
+        if not (525 <= top <= 545 and 20 <= box[3]-box[1] <= 32
                 and 100 <= box[2]-box[0] <= 600
                 and abs((box[0]+box[2])/2-640) <= 4
-                and 338 <= cbox[0] <= 345 and 620 <= cbox[1] <= 630
-                and 400 <= cbox[2] <= 460 and 632 <= cbox[3] <= 640):
+                and 338 <= cbox[0] <= 345 and 620 <= ctop <= 630
+                and 400 <= cbox[2] <= 460 and 632 <= cbottom <= 640):
             return
         background = ((320, 515), (960, 515), (320, 675), (960, 675),
                       (330, 607), (950, 607), (400, 663), (880, 663))
         if any(any(abs(value-expected) > 4 for value, expected in zip(self.rgb(x, y), (250, 250, 251)))
-               for x, y in background):
+               for x, y in ((x, y + shift) for x, y in background)):
             return
         # The bar is 4px thick at y 605-609 in the GNOME bundle and at y 610-615
         # on Pantheon's (run 43618745760); one row must be a bar end to end.
@@ -774,13 +780,13 @@ class Screen:
                        or all(abs(value-expected) <= 4
                               for value, expected in zip(self.rgb(x, y), (220, 220, 221)))
                        for x in (345, 640, 935))
-        if not (bar(607) or bar(612)):
+        if not (bar(607 + shift) or bar(612 + shift)):
             return
         # Run 41388681015: the clock crop ends before the separately laid-out ETA.
         # Fixed original-pixel crops and one OCR mode each; no retry/fuzzy text.
-        title_crop = '600x45+340+515' if box[1] <= 535 else f'600x38+340+{box[1]-12}'
-        crops = (title_crop, '400x30+440+648',
-                 f'{cbox[2]-330}x25+335+615', '60x25+895+615')
+        title_crop = f'600x45+340+{515+shift}' if top <= 535 else f'600x38+340+{box[1]-12}'
+        crops = (title_crop, f'400x30+440+{648+shift}',
+                 f'{cbox[2]-330}x25+335+{615+shift}', f'60x25+895+{615+shift}')
         rows = []
         for crop in crops:
             with tempfile.NamedTemporaryFile(suffix='.png') as prepared:

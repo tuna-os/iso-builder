@@ -2616,3 +2616,79 @@ def test_unreadable_install_control_without_the_new_section_does_not_scroll(tmp_
     rc, result, events = execute(tmp_path, screens)
     assert rc == 1 and result['error'] == 'summary crop contains uncertain OCR words'
     assert not wheel_events(events)
+
+
+# Run 53121826084 (wahoo-gnome): a Cancel button below the panel lifts the
+# progress page about 39px above the measured GNOME place. The fixtures keep only the
+# card's panel; wallpaper and shell are painted out.
+NEEDS_OCR = pytest.mark.skipif(not (shutil.which('convert') and shutil.which('tesseract')),
+                               reason='needs ImageMagick and tesseract')
+
+
+@NEEDS_OCR
+@pytest.mark.parametrize('frame,markers', [
+    ('plain-07', ['Installing Wahoo...', '0:12 elapsed', '22%']),
+    # Full-frame OCR (tesseract 5.5.5) misreads 1:32, so the clock band is read.
+    ('plain-14', ['Installing Wahoo...', '1:32 elapsed', '24%']),
+    ('luks-11', ['Almost ready...', '0:13 elapsed', '2%']),
+])
+def test_raised_progress_panel_is_recognised(frame, markers):
+    screen = driver.Screen(ROOT/f'tests/fixtures/gnome-installer/progress53121826084-{frame}.png')
+    assert screen.state == 'progress'
+    title, clock, percent = markers
+    assert screen.progress_markers == [title, 'Do not power off the computer.', clock, percent]
+
+
+@NEEDS_OCR
+@pytest.mark.parametrize('paint', [
+    (540, 615, 740, 635),   # warning
+    (900, 578, 945, 598),   # percentage
+    (338, 578, 420, 598),   # clock
+    (510, 480, 770, 520),   # title
+    (330, 560, 950, 573),   # progress bar
+])
+def test_raised_progress_panel_still_needs_every_marker(tmp_path, paint):
+    path = tmp_path / 'incomplete.png'
+    subprocess.run(['convert', str(ROOT/'tests/fixtures/gnome-installer/progress53121826084-plain-07.png'),
+                    '-fill', 'rgb(250,250,251)', '-draw', 'rectangle {},{} {},{}'.format(*paint),
+                    str(path)], check=True, timeout=20)
+    assert driver.Screen(path).state == 'unknown'
+
+
+@NEEDS_OCR
+def test_progress_panel_between_the_measured_places_is_refused(tmp_path):
+    path = tmp_path / 'moved.png'
+    subprocess.run(['convert', str(ROOT/'tests/fixtures/gnome-installer/progress53121826084-plain-07.png'),
+                    '-roll', '+0+19', str(path)], check=True, timeout=20)
+    assert driver.Screen(path).state == 'unknown'
+
+
+@pytest.mark.parametrize('top,state', [(487, 'progress'), (506, 'unknown')])
+def test_raised_progress_panel_moves_every_crop_together(monkeypatch, top, state):
+    # Same geometry without tesseract, so CI runs it: boxes from plain-07.
+    from types import SimpleNamespace
+    screen = object.__new__(driver.Screen)
+    screen.width, screen.height, screen.state = 1280, 800, 'unknown'
+    screen.path = Path('progress.png')
+    screen.rows = [('Installing Wahoo...', (519, top, 760, top+27)),
+                   ('0:12 elapsed', (341, 583, 415, 595))]
+    screen.lines = [text for text, _ in screen.rows]
+    screen.rgb = lambda x, y: (220, 220, 221) if y == 568 and 340 <= x <= 940 else (250, 250, 251)
+    reads = iter([('Installing Wahoo...', 537, 32, 724, 83),
+                  ('Do not power off the computer.', 335, 29, 529, 38),
+                  ('0:12 elapsed', 16, 20, 223, 38), ('22%', 35, 17, 98, 35)])
+    crops = []
+
+    def ocr(command, **kwargs):
+        if command[0] == 'convert':
+            crops.append(command[3])
+            return SimpleNamespace(stdout='')
+        text, left, top, width, height = next(reads)
+        return SimpleNamespace(stdout='block_num\tpar_num\tline_num\tleft\ttop\twidth\theight\tconf\ttext\n'
+                               f'1\t1\t1\t{left}\t{top}\t{width}\t{height}\t95\t{text}\n')
+
+    monkeypatch.setattr(driver.subprocess, 'run', ocr)
+    screen.verify_progress_panel()
+    assert screen.state == state
+    assert crops == ([] if state == 'unknown' else
+                     ['600x45+340+476', '400x30+440+609', '85x25+335+576', '60x25+895+576'])
