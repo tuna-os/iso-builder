@@ -59,14 +59,15 @@ not ok - strict GNOME GUI transaction: summary card does not exactly match the i
 
 The plain leg's summary frame also shows `XFS`.
 
-- **Cause:** the live media sets `xfs`. Its `/etc/bootc-installer/recipe.json`
-  and `images.json` both say `"filesystem": "xfs"` for this image, while the
-  `images.json` inside the installer flatpak has no `xfs` entry. The harness
-  expects btrfs because XFS is only for EL10
-  ([#727](https://github.com/tuna-os/iso-builder/issues/727)), and `wahoo` is
-  Fedora ELN (`package_target = "eln"`). So the fault is in the live recipe from
-  tuna-os/tunaOS, and the harness check stays as it is. If ELN should count as
-  EL and keep XFS, that ruling has to change first.
+- **Cause:** the harness expectation was stale. The live media's
+  `/etc/bootc-installer/recipe.json` and `images.json` set `"filesystem": "xfs"`
+  for this image, and that is correct. Fedora ELN ships no `btrfs.ko`, so
+  `wahoo` cannot mount a btrfs root
+  ([tunaOS#6331](https://github.com/tuna-os/tunaOS/issues/6331),
+  [tunaOS#6474](https://github.com/tuna-os/tunaOS/pull/6474); `wahoo:gnome` run
+  52650008374 failed with `unknown filesystem type 'btrfs'`). The harness
+  expected btrfs for every variant outside EL10. The change that adds this note
+  makes it expect XFS for `wahoo`; run `wahoo-gnome` again.
 - **Second stop:** the installer bundle is not measured for GNOME
   (`sha256:020299cea403ed4f3f7d0bbff54291101f253ea02eedaa1914c86ddafe5b4815`),
   so the run cannot pass yet. No digest is pinned, because the walkthrough did
@@ -78,10 +79,29 @@ The plain leg's summary frame also shows `XFS`.
   GNOME installer's `org.bootcinstaller.Installer`. A GNOME install that fails
   after it is submitted would not keep its log through that capture.
 
-The other four batch 1 cells are not EL10 either, so they are likely to stop the
-same way if their live recipes also say `xfs`. This run does not show their
-recipes. `guppy:gnome` showed the same mismatch in run 51567653339. Fix the
-recipe before you dispatch the rest of batch 1.
+The other four batch 1 cells do not share this cause in the same way. The GNOME
+driver expects btrfs for all four. Check the recipe each one boots with against
+the tunaOS policy for that cell before you dispatch it. On tunaOS main at
+aca2b23 (2027-01-01), `[installer] btrfs_cells` in `tunaos.toml` and
+`installer-recipe-backend.sh` give:
+
+| `<slug>` | tunaOS default | Against the GNOME driver |
+|---|---|---|
+| `hummingbird-gnome` | btrfs (listed in `btrfs_cells`) | matches |
+| `grouper-gnome-zfs` | ext4 (composefs, kernel without the btrfs fs-verity fix) | expected to be refused |
+| `marlin-gnome-cachyos` | ext4 (same reason) | expected to be refused |
+| `bonito-rawhide-hwe` | xfs (not yet in `btrfs_cells`) | expected to be refused |
+
+These are forecasts from tunaOS's files, not measurements: this run shows none of
+these recipes. An ext4 or xfs recipe here follows tunaOS policy and is not by
+itself a recipe fault. The harness has no rule for ext4, and this change does not
+add one. `guppy:gnome` (composefs, not in this batch) showed `XFS` in run
+51567653339, which is left to #833.
+
+Of the later batches, `wahoo-kde` and `wahoo-cosmic` also keep XFS. The KDE and
+COSMIC drivers do not check the filesystem value, so they need no change for it.
+`marlin-pantheon` (batch 5) uses the GNOME driver, which expects btrfs. tunaOS
+probes it as ext4 (composefs), so check its recipe before you dispatch it.
 
 Batch 3, `yellowfin-niri`:
 [run 53065397134](https://github.com/tuna-os/iso-builder/actions/runs/53065397134)

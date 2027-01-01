@@ -1104,17 +1104,19 @@ def _slash_misread(value):
 
 
 # The root filesystem the installer defaults to follows the target's base:
-# btrfs on every non-EL base, XFS only on EL10 (owner ruling 2026-11-22,
-# iso-builder#727, installer default tuna-os/installer#542). These are the
-# variants whose catalog package_target is "el10"; a test keeps the set equal
-# to harness/tunaos.toml.
+# btrfs on non-EL bases, XFS on EL10 (owner ruling 2026-11-22, iso-builder#727,
+# installer default tuna-os/installer#542). These are the variants whose catalog
+# package_target is "el10"; a test keeps the set equal to harness/tunaos.toml.
 EL10_VARIANTS = frozenset({'yellowfin', 'albacore', 'skipjack'})
+# Fedora ELN ships no btrfs.ko, so tunaOS keeps XFS there too (tunaOS#6331,
+# tunaOS#6474). Kept equal to package_target "eln" by a test.
+ELN_VARIANTS = frozenset({'wahoo'})
 
 
 def expected_filesystem(source_ref):
     """The summary-card filesystem label for the variant named by source_ref."""
     name = re.split(r'[:@]', source_ref.rsplit('/', 1)[-1], maxsplit=1)[0]
-    return 'XFS' if name in EL10_VARIANTS else 'btrfs'
+    return 'XFS' if name in EL10_VARIANTS | ELN_VARIANTS else 'btrfs'
 
 
 def verify_summary_cards(cards, mode, source_ref, target_disk=TARGET_DISK):

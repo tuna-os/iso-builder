@@ -2399,14 +2399,34 @@ def test_el10_variants_match_the_catalog():
     assert driver.EL10_VARIANTS == el10
 
 
+def test_eln_variants_match_the_catalog():
+    import tomllib
+    toml = tomllib.loads((Path(__file__).parents[1] / 'tunaos.toml').read_text())
+    eln = {name for name, row in toml['tuna_rollout'].items()
+           if row.get('package_target') == 'eln'}
+    assert driver.ELN_VARIANTS == eln
+
+
 @pytest.mark.parametrize('ref,label', [
     ('ghcr.io/tuna-os/marlin:pantheon', 'btrfs'),
     ('ghcr.io/tuna-os/yellowfin:gnome', 'XFS'),
     ('localhost/skipjack:kde', 'XFS'),
     ('ghcr.io/tuna-os/albacore@sha256:' + '0' * 64, 'XFS'),
-    ('ghcr.io/tuna-os/bonito:gnome', 'btrfs')])
+    ('ghcr.io/tuna-os/bonito:gnome', 'btrfs'),
+    # ELN ships no btrfs.ko, so wahoo cannot mount a btrfs root (tunaOS#6331).
+    ('ghcr.io/tuna-os/wahoo:gnome', 'XFS')])
 def test_the_expected_filesystem_follows_the_base(ref, label):
     assert driver.expected_filesystem(ref) == label
+
+
+def test_a_wahoo_target_takes_xfs_and_refuses_btrfs():
+    ref = 'ghcr.io/tuna-os/wahoo:gnome'
+    cards = guppy_gnome_summary_cards()
+    cards['Image'][1] = (ref, cards['Image'][1][1])
+    driver.verify_summary_cards(cards, 'plain', ref)
+    cards['Filesystem'][1] = ('btrfs', cards['Filesystem'][1][1])
+    with pytest.raises(driver.Unverified, match="Filesystem: expected 'XFS', observed 'btrfs'"):
+        driver.verify_summary_cards(cards, 'plain', ref)
 
 
 def test_a_non_el_target_refuses_xfs():
