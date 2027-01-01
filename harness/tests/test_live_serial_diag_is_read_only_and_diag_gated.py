@@ -6,7 +6,7 @@ evidence (marlin-niri run 43367881313, gurnard-pantheon run 43384739294).
 scripts/live-serial-diag.py logs in on the harness-owned UART and writes
 read-only probes to live-diag-<mode>.txt. Two properties matter: the output
 carries the probe results, and iso-e2e.sh starts it only under
-TUNAOS_LIVE_SERIAL_DIAG=1 so a qualification run never executes anything.
+TUNAOS_LIVE_SERIAL_DIAG=1 so a run that can still qualify executes nothing.
 
 Falsification: behavioural. Make `run_strict_gui_install` start the script
 unconditionally, or drop a probe from PROBES, and the matching assertion
@@ -80,7 +80,7 @@ def test_the_diag_reaches_a_shell_that_never_prints_a_clean_prompt_and_keeps_eve
 
 
 def test_every_probe_is_a_read():
-    for label, command in diag.PROBES:
+    for label, command in diag.PROBES + diag.INSTALLER_LOG_PROBES:
         assert not WRITE_VERBS.search(command.replace('2>/dev/null', '')), (label, command)
     labels = {label for label, _ in diag.PROBES}
     assert {'system-journal', 'user-journal', 'flatpak-ps', 'processes'} <= labels
@@ -89,7 +89,9 @@ def test_every_probe_is_a_read():
 def test_only_a_diag_run_starts_it():
     script = (ROOT / 'scripts/iso-e2e.sh').read_text()
     launch = '${SCRIPT_DIR}/live-serial-diag.py'
-    assert script.count(launch) == 1
-    start = script.index(launch)
+    # The other launch is the post-failure installer-log read, which has its
+    # own test (test_installer_log_is_captured_after_a_failed_walkthrough.py).
+    assert script.count(launch) == 2
+    start = script.rindex(launch)
     guard = script.rfind('TUNAOS_LIVE_SERIAL_DIAG', 0, start)
     assert guard != -1 and start - guard < 200

@@ -3790,6 +3790,16 @@ strict_require_vm_stopped() {
 	rm -f "$QEMU_PIDFILE"
 }
 
+strict_capture_installer_log() {
+	# $1 = plain|luks. Reads the installer's log from the still-running live
+	# guest into the diagnostics artifact (scripts/live-serial-diag.py). Never
+	# changes the leg's verdict.
+	local out="${OUTPUT_DIR}/installer-log-$1.txt"
+	timeout 240 python3 "${SCRIPT_DIR}/live-serial-diag.py" --console "$CANDIDATE_CONSOLE" \
+		--out "$out" --installer-log ||
+		echo "::warning::installer log not captured (${out})" >&2
+}
+
 run_strict_gui_install() {
 	# $1 = plain|luks. Boots the live ISO (egress-blocked), drives the real
 	# bundled installer GUI through installer-walkthrough.py --strict
@@ -3825,11 +3835,12 @@ run_strict_gui_install() {
 		CANDIDATE_CONSOLE="${OUTPUT_DIR}/candidate-console.sock"
 		rm -f "$CANDIDATE_CONSOLE"
 	fi
-	# Diagnostics only (diag branches set it; qualification runs never do):
-	# hand the live guest's UART to scripts/live-serial-diag.py so the live
-	# journal and `flatpak ps` reach the artifact on media with no sshd.
+	# The live guest's UART is a socket that QEMU also logs to SERIAL_LOG, so a
+	# failed walkthrough can be followed by a read of the installer's own log
+	# (strict_capture_installer_log). Nothing attaches to it while the run can
+	# still qualify. The candidate keeps the console it set up itself.
 	local live_diag_pid="" live_diag_saved=("${E2E_SERIAL_ARGS[@]}")
-	if [[ "${TUNAOS_LIVE_SERIAL_DIAG:-0}" == 1 ]]; then
+	if [[ "${TUNAOS_XFCE_CANDIDATE:-0}" != 1 ]]; then
 		CANDIDATE_CONSOLE="${OUTPUT_DIR}/live-diag-console.sock"
 		rm -f "$CANDIDATE_CONSOLE"
 		E2E_SERIAL_ARGS=(-chardev "socket,id=e2eserial,path=${CANDIDATE_CONSOLE},server=on,wait=off,logfile=${SERIAL_LOG},logappend=on" -serial chardev:e2eserial)
@@ -3876,6 +3887,8 @@ run_strict_gui_install() {
 				--strict "--mode=${mode}" "--vnc=${OUTPUT_DIR}/vnc.sock" 2>&1 | tee -a "${SERIAL_LOG}" || rc=$?
 			if [[ "$rc" -ne 0 ]]; then
 				echo "ERROR: strict GUI walkthrough (${mode}) failed; see ${wt_out}" >&2
+				# Diagnostics only: this leg has already failed.
+				[[ -n "$live_diag_pid" ]] || strict_capture_installer_log "$mode"
 			fi
 		fi
 	fi

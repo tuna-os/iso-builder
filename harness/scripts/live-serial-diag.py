@@ -8,9 +8,10 @@ This logs in on the serial getty as liveuser (published media delete its
 password) and appends read-only probes to a text file, so the journal and
 `flatpak ps` land in the diagnostic artifact.
 
-NEVER qualification evidence: iso-e2e.sh starts it only when
-TUNAOS_LIVE_SERIAL_DIAG=1, which only diag branches set. Every probe is a
-read; nothing here changes the guest.
+NEVER qualification evidence: iso-e2e.sh starts the probe rounds only when
+TUNAOS_LIVE_SERIAL_DIAG=1, which only diag branches set. The one other use is
+--installer-log, after a strict GUI walkthrough has already failed. Every
+probe is a read; nothing here changes the guest.
 """
 import argparse
 import re
@@ -36,6 +37,12 @@ PROBES = (
     ('system-journal', 'S=$(sudo -n true 2>/dev/null && echo "sudo -n"); $S journalctl -b --no-pager -o short-monotonic -n 300 2>&1 | cut -c1-260'),
     ('user-journal', 'journalctl --user -b --no-pager -o short-monotonic -n 250 2>&1 | cut -c1-260'),
     ('seat-session', 'loginctl list-sessions --no-pager 2>&1; loginctl seat-status seat0 --no-pager 2>&1 | head -n 40'),
+)
+# The installer frontend keeps its log in the live session only, and its page
+# does not show the end of it. The tail stays under probe()'s 60000-byte cap.
+INSTALLER_LOG_PROBES = (
+    ('installer-log', 'for f in ~/.var/app/org.tunaos.Installer*/.local/state/tuna-installer/install.log; '
+                      'do echo "--- $f"; tail -n 300 "$f" | cut -c1-400 | tail -c 50000; done'),
 )
 PROMPT = rb'[$#] ?$'
 
@@ -116,10 +123,16 @@ def main():
     ap.add_argument('--first', type=int, default=30, help='seconds after launch before the first probe round')
     ap.add_argument('--interval', type=int, default=60)
     ap.add_argument('--rounds', type=int, default=8)
+    ap.add_argument('--installer-log', action='store_true',
+                    help='read the installer log once and exit (after a failed walkthrough)')
     args = ap.parse_args()
     started = time.monotonic()
     port = Port(args.console, started + 300)
     with open(args.out, 'a', encoding='utf-8') as out:
+        if args.installer_log:
+            login(port, 120)
+            probe(port, out, *INSTALLER_LOG_PROBES[0], 'DIAGLOG0')
+            return 0
         login(port, 900)
         for round_no in range(args.rounds):
             wait = started + args.first + round_no * args.interval - time.monotonic()
