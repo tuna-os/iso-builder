@@ -253,6 +253,9 @@ full-guest-verify:
     sudo apt-get install -y --no-install-recommends \
       qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools socat netpbm python3-pil \
       imagemagick tesseract-ocr sshpass jq
+    # Without it a virgl guest is captured by screendump, which cannot see a GL
+    # screen: bonito-niri run 53121706345 read the boot loader's last frame.
+    just --justfile '{{justfile()}}' guest-vnc-client
 
     echo "Enabling KVM permissions..."
     # A self-hosted pod gets /dev/kvm from a device plugin and has no udev.
@@ -406,18 +409,11 @@ iso-artifact-verify:
       echo "Fetch: \`gh run download ${GITHUB_RUN_ID} -R ${GITHUB_REPOSITORY} -n ${ARTIFACT}\` then \`python3 scripts/retain-iso-artifact.py verify --dir <dir> --diagnostic-unqualified ${DIAGNOSTIC_UNQUALIFIED:-false} --expected-sha256 <browser-measured hash> --output ${SLUG}.iso\`."
     } >> "$GITHUB_STEP_SUMMARY"
 
-# Derive the strict-guest inputs from the round-tripped media receipts and
-# export them to later steps through $GITHUB_ENV. Env: SLUG, EDITION_REF,
-# PLATFORM, ARTIFACT_NAME, ARTIFACT_ID, REPOSITORY, RUN_ID, RUN_ATTEMPT,
-# SOURCE_SHA.
-# Derive strict-guest inputs from the round-tripped media receipts.
-full-strict-inputs:
+# On a runner with a DRM render node, install the VNC client the guest harness
+# captures a virgl guest with.
+guest-vnc-client:
     #!/usr/bin/env bash
     set -euo pipefail
-    sudo apt-get update -qq
-    sudo apt-get install -y --no-install-recommends \
-      xorriso squashfs-tools qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools socat \
-      netpbm python3-pil imagemagick tesseract-ocr sshpass jq
     # A virgl guest (a runner with a DRM render node) scans out through GL, where
     # QEMU's screendump finds no surface; the harness then captures and clicks
     # through VNC with vncdo. marlin-niri and gurnard-pantheon runs
@@ -433,6 +429,20 @@ full-strict-inputs:
       command -v vncdo
       vncdo --version
     fi
+
+# Derive the strict-guest inputs from the round-tripped media receipts and
+# export them to later steps through $GITHUB_ENV. Env: SLUG, EDITION_REF,
+# PLATFORM, ARTIFACT_NAME, ARTIFACT_ID, REPOSITORY, RUN_ID, RUN_ATTEMPT,
+# SOURCE_SHA.
+# Derive strict-guest inputs from the round-tripped media receipts.
+full-strict-inputs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sudo apt-get update -qq
+    sudo apt-get install -y --no-install-recommends \
+      xorriso squashfs-tools qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools socat \
+      netpbm python3-pil imagemagick tesseract-ocr sshpass jq
+    just --justfile '{{justfile()}}' guest-vnc-client
     IFS=: read -r variant flavor <<< "$EDITION_REF"
     iso="$RUNNER_TEMP/${SLUG}-roundtrip.iso"
     python3 scripts/prepare-browser-selftest.py \
