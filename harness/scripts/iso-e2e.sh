@@ -1041,11 +1041,10 @@ setup_vsock() {
 	# base64 without -w0 for macOS compatibility; the credential value must
 	# be one SMBIOS string, so strip the wrapping newlines. The base64
 	# alphabet contains no commas, so no QEMU option-escaping is needed.
-	local pub_b64 hostkeys_b64
+	local pub_b64 hostkeys_b64 tmpfiles_b64
 	pub_b64=$(base64 <"${VSOCK_SSH_KEY}.pub" | tr -d '\n')
-	# The key rides under TWO credential names because they are consumed by
-	# different mechanisms and only the second one is known to work on the
-	# aurora-shaped images this fallback exists for:
+	# The key takes THREE routes because they are consumed by different
+	# mechanisms, and the first two have each failed on an aurora image:
 	#
 	#   ssh.authorized_keys.root — tmpfiles provision.conf writes it to
 	#     /root/.ssh/authorized_keys. On bootc/ostree images /root is a
@@ -1059,16 +1058,28 @@ setup_vsock() {
 	#     aurora's systemd-ssh-generator: AuthorizedKeysFile
 	#     ${CREDENTIALS_DIRECTORY}/ssh.ephemeral-authorized_keys-all),
 	#     valid for every user with no home-directory involvement — exactly
-	#     the listener this fallback dials.
+	#     the listener this fallback dials. In run 53127828124 (#876) SELinux
+	#     denied sshd-session getattr on that credential copy.
+	#   tmpfiles.extra — a tmpfiles.d snippet that writes the key to
+	#     /var/roothome/.ssh/authorized_keys, naming neither the credential
+	#     directory nor the /root symlink. systemd-tmpfiles labels the files
+	#     for SELinux. No VM run has measured this route on aurora yet.
 	# The generated listeners run `sshd -i`, which generates no host key. On an
 	# image with none (bluefin-dakota, run 52806477808) every login ended with
 	# "sshd: no hostkeys available". A drop-in credential (systemd v256+) has
 	# the vsock socket create the missing ones before it listens.
 	hostkeys_b64=$(printf '[Socket]\nExecStartPre=-/usr/bin/ssh-keygen -A\n' | base64 | tr -d '\n')
+	# "~": the f+ argument is base64, here of the whole public key file.
+	tmpfiles_b64=$(printf '%s\n' \
+		'd /var/roothome 0700 root root -' \
+		'd /var/roothome/.ssh 0700 root root -' \
+		"f+~ /var/roothome/.ssh/authorized_keys 0600 root root - ${pub_b64}" |
+		base64 | tr -d '\n')
 	VSOCK_ARGS=(
 		-device "vhost-vsock-pci,guest-cid=${VSOCK_CID}"
 		-smbios "type=11,value=io.systemd.credential.binary:ssh.authorized_keys.root=${pub_b64}"
 		-smbios "type=11,value=io.systemd.credential.binary:ssh.ephemeral-authorized_keys-all=${pub_b64}"
+		-smbios "type=11,value=io.systemd.credential.binary:tmpfiles.extra=${tmpfiles_b64}"
 		-smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.sshd-vsock.socket=${hostkeys_b64}"
 	)
 	echo "==> vsock SSH fallback armed (guest-cid=${VSOCK_CID})"
