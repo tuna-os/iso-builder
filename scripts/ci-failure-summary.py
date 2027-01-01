@@ -33,8 +33,15 @@ CAUSES = (
 CONSEQUENCES = re.compile(r'Failed to |Dependency failed|emergency (?:mode|shell)', re.I)
 # The harness marks these when the SSH login to the guest fails.
 SSHD_EVIDENCE = 'sshd-evidence: '
-SSHD_FAILURE = re.compile(r'denied|refused|failed|unable|could not|bad (?:ownership|permissions)|no hostkeys', re.I)
-SSHD_MENTION = re.compile(r'authorized|credential', re.I)
+# The words in which sshd, and those around it, say why a login was refused.
+SSHD_FAILURE = re.compile(
+    r"denied|refused|fail|fatal|error|unable|cannot|could not|not (?:allowed|permitted|in )|unpermitted|unsupported"
+    r"|invalid|exceeded|too many|expired|locked|bad (?:owner|permissions)|no such|no hostkeys", re.I)
+SSHD_MENTION = re.compile(r'authorized|credential|\.ssh|roothome|ssh_home_t|host ?keys?|publickey', re.I)
+# What every boot says about its units and listeners.
+SSHD_ROUTINE = re.compile(
+    r'^sshd-evidence: \w+: \s*(?:\[\s*\d+\.\d+\]\s*)?(?:systemd\[\d+\]: )?'
+    r'(?:\[\s*OK\s*\]|(?:Starting|Started|Listening|Finished|Reached|Created|Stopping|Stopped|Closed|Server listening)\b)')
 # The parts that differ between login attempts, as in the harness.
 SSHD_REPEAT = re.compile(r'=(?:0x)?[0-9a-f]+|0x[0-9a-f]+|\d+')
 # The parts that differ between repeats of one kernel message.
@@ -119,12 +126,26 @@ def _guest_lines(temp, slug):
 
 
 def _sshd_lines(lines):
-    """One of each message: failures first, then those that name a key or credential."""
+    """One of each message: failures first, routine unit lines last."""
     unique = {}
     for line in lines:
         line = CONTROL.sub('', ANSI.sub('', line)).replace('##[', '# #[')
         unique.setdefault(SSHD_REPEAT.sub('', line), line)
-    return _non_blank(sorted(unique.values(), key=lambda x: (not SSHD_FAILURE.search(x), not SSHD_MENTION.search(x))))
+    return _non_blank(sorted(unique.values(), key=_sshd_rank))
+
+
+def _sshd_rank(line):
+    """Failures, then lines that name a key or credential, the rest, routine ones.
+
+    Within a group the journal, which holds what sshd said, goes before serial.
+    """
+    if SSHD_FAILURE.search(line):
+        group = 0
+    elif SSHD_ROUTINE.search(line):
+        group = 3
+    else:
+        group = 1 if SSHD_MENTION.search(line) else 2
+    return group, line.startswith(f'{SSHD_EVIDENCE}serial:')
 
 
 def _serial_path(output):
