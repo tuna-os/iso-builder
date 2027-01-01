@@ -41,21 +41,30 @@ measure them.
 ## New findings
 
 These 3 editions failed although the catalog gate did not refuse them. In all
-three, the browser build passed and the `verify-guest` step failed. The causes
-for `ublue-os/aurora:stable` and `bonito:niri` are not established. A later look
-at the diagnostics established why `skipjack:xfce` stayed blank. The errors
+three, the browser build passed and the `verify-guest` step failed. The cause
+for `bonito:niri` is not established. Later looks at diagnostics showed why
+`skipjack:xfce` stayed blank and how the `ublue-os/aurora:stable` login was
+refused. The errors
 come from each job's failure summary. Each finding has its own issue:
 [#876](https://github.com/tuna-os/iso-builder/issues/876) for `ublue-os/aurora:stable`,
 [#877](https://github.com/tuna-os/iso-builder/issues/877) for `bonito:niri` and
 [#878](https://github.com/tuna-os/iso-builder/issues/878) for `skipjack:xfce`.
 
-- `ublue-os/aurora:stable` (`aurora-stable`, 9.4 GiB ISO): cause not
-  established. The harness reported `ERROR: SSH not available`, after
+- `ublue-os/aurora:stable` (`aurora-stable`, 9.4 GiB ISO): SELinux denied sshd
+  access to the credential copy of the harness key. The harness reported `ERROR: SSH not available`, after
   `tcp: kex_exchange_identification: read: Connection reset by peer` and
   `vsock: root@e2e-vsock: Permission denied (publickey,gssapi-keyex,gss` (cut off
   in the summary). The serial log has
   `[FAILED] Failed to start bootloader-update.service - Update bootloader on boot.`
   This edition passed in [run 51581900579](#aurora-run-51581900579).
+  [Run 53127828124](https://github.com/tuna-os/iso-builder/actions/runs/53127828124)
+  on `main` showed that the guest received the `ssh.authorized_keys.root` and
+  `ssh.ephemeral-authorized_keys-all` credentials. SELinux logged
+  `avc: denied { getattr }` for `sshd-session` on
+  `/run/credentials/sshd@.../ssh.ephemeral-authorized_keys-all`. The journal also
+  had `Failed to open path '/root/.ssh': No such file or directory`. The login was
+  refused with `Permission denied`. The harness now also writes the key under
+  `/var/roothome`; no VM run has measured this yet.
   Issue: [#876](https://github.com/tuna-os/iso-builder/issues/876).
 - `bonito:niri` (`bonito-niri`, 12.9 GiB ISO): on the hosted runner niri had
   no renderer. The cause of the later GPU-runner failure is not established. The
@@ -504,11 +513,13 @@ The baseline has all of these too:
 
 ## What is still open
 
-- 2 of the [new findings](#new-findings) of run 53055952533. Neither has a full
-  cause yet:
+- 2 of the [new findings](#new-findings) of run 53055952533:
   - `ublue-os/aurora:stable`: [#876](https://github.com/tuna-os/iso-builder/issues/876).
+    SELinux denied sshd the credential copy of the key (run 53127828124). The
+    harness now also writes the key under `/var/roothome`; no VM run has
+    measured this yet.
   - `bonito:niri`: [#877](https://github.com/tuna-os/iso-builder/issues/877). It
-    needs one GPU-runner run with the VNC capture (see its
+    has no full cause yet and needs one GPU-runner run with the VNC capture (see its
     [diagnosis](#bonito-niri-failures-in-runs-53055952533-and-53121706345)).
 - A new `run_full` sweep is due after the later tacklebox bumps (see
   [Freshness](#freshness)). [#126](https://github.com/tuna-os/iso-builder/issues/126)
