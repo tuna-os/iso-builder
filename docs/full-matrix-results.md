@@ -44,7 +44,8 @@ These 3 editions failed although the catalog gate did not refuse them. In all
 three, the browser build passed and the `verify-guest` step failed. Later looks
 at the diagnostics established why `bonito:niri` and `skipjack:xfce` stayed blank
 in this sweep, and how the `ublue-os/aurora:stable` login was refused.
-`bonito:niri` has since passed on the GPU runner. The errors come from each job's
+`bonito:niri` has since passed on the GPU runner, and `ublue-os/aurora:stable`
+has since passed too. The errors come from each job's
 failure summary. Each finding has its own issue:
 [#876](https://github.com/tuna-os/iso-builder/issues/876) for `ublue-os/aurora:stable`,
 [#877](https://github.com/tuna-os/iso-builder/issues/877) for `bonito:niri` and
@@ -64,7 +65,13 @@ failure summary. Each finding has its own issue:
   `/run/credentials/sshd@.../ssh.ephemeral-authorized_keys-all`. The journal also
   had `Failed to open path '/root/.ssh': No such file or directory`. The login was
   refused with `Permission denied`. The harness now also writes the key under
-  `/var/roothome`; no VM run has measured this yet.
+  `/var/roothome` ([#891](https://github.com/tuna-os/iso-builder/pull/891)). The
+  cell is green on `main` in the later
+  [run 53137359832](https://github.com/tuna-os/iso-builder/actions/runs/53137359832)
+  (2027-01-01, `only=aurora-stable`, commit
+  [`1cf78d3`](https://github.com/tuna-os/iso-builder/commit/1cf78d39bcf343179f2aee1de8bf7f7f1269a1d2)):
+  both the ISO build and the `verify-guest` step passed. This run is not part of
+  any full sweep's totals.
   Issue: [#876](https://github.com/tuna-os/iso-builder/issues/876).
 - `bonito:niri` (`bonito-niri`, 12.9 GiB ISO): on the hosted runner niri had
   no renderer. The cell is green on `main` in the later GPU-runner
@@ -552,11 +559,6 @@ The baseline has all of these too, and so does the green run 53130187066:
 
 ## What is still open
 
-- 1 of the [new findings](#new-findings) of run 53055952533 is still open:
-  - `ublue-os/aurora:stable`: [#876](https://github.com/tuna-os/iso-builder/issues/876).
-    SELinux denied sshd the credential copy of the key (run 53127828124). The
-    harness now also writes the key under `/var/roothome`; no VM run has
-    measured this yet.
 - A new `run_full` sweep is due after the later tacklebox bumps (see
   [Freshness](#freshness)). [#126](https://github.com/tuna-os/iso-builder/issues/126)
   tracks it.
