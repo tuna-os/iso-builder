@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from ci_sources import pinned_commit, recipe as recipe_body  # noqa: E402
 
 needs_just = pytest.mark.skipif(shutil.which('just') is None, reason='just not installed')
+VNC_CALL = "just --justfile '{{justfile()}}' guest-vnc-client"
 
 
 def workflow_recipes():
@@ -543,7 +544,7 @@ def test_kvm_udev_rule_is_skipped_when_kvm_is_already_accessible():
 def test_vncdo_installs_into_its_own_venv_not_the_system_python():
     """pip cannot replace a Debian-installed package (run 51469192467: packaging 24.0)."""
     assert '--break-system-packages' not in (ROOT / 'justfile').read_text()
-    body = recipe_body('full-strict-inputs')
+    body = recipe_body('guest-vnc-client')
     gpu = body.split('if [ -e /dev/dri/renderD128 ]; then\n', 1)[1].split('\nfi\n', 1)[0]
     lines = [line.strip() for line in gpu.splitlines()]
     install = [line for line in lines if 'requirements/vnc.txt' in line]
@@ -559,3 +560,18 @@ def test_vncdo_installs_into_its_own_venv_not_the_system_python():
         'vncdo --version',
     ]
     assert [line for line in lines if line in order] == order
+
+
+
+@pytest.mark.parametrize('recipe', ['full-guest-verify', 'full-strict-inputs'])
+def test_every_guest_route_installs_the_vnc_client(recipe):
+    """A virgl guest is invisible to screendump, so both routes need vncdo.
+
+    Only the strict route installed it, and the published-medium check of
+    bonito-niri then read a stale boot-loader frame on the GPU runner (#877).
+    """
+    lines = [line.strip() for line in recipe_body(recipe).splitlines()]
+    assert lines.count(VNC_CALL) == 1
+    install = lines.index(VNC_CALL)
+    harness = [i for i, line in enumerate(lines) if 'iso-e2e.sh' in line and not line.startswith('#')]
+    assert all(install < i for i in harness)
