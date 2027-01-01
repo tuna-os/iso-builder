@@ -33,8 +33,10 @@ CAUSES = (
 CONSEQUENCES = re.compile(r'Failed to |Dependency failed|emergency (?:mode|shell)', re.I)
 # The harness marks these when the SSH login to the guest fails.
 SSHD_EVIDENCE = 'sshd-evidence: '
-SSHD_CAUSE = re.compile(
-    r'authorized|credential|denied|refused|failed|could not|bad (?:ownership|permissions)|no hostkeys', re.I)
+SSHD_FAILURE = re.compile(r'denied|refused|failed|unable|could not|bad (?:ownership|permissions)|no hostkeys', re.I)
+SSHD_MENTION = re.compile(r'authorized|credential', re.I)
+# The parts that differ between login attempts, as in the harness.
+SSHD_REPEAT = re.compile(r'=(?:0x)?[0-9a-f]+|0x[0-9a-f]+|\d+')
 # The parts that differ between repeats of one kernel message.
 REPEAT = re.compile(r'^\s*\[\s*\d+\.\d+\]|\b(?:sector|block) \d+')
 
@@ -117,12 +119,12 @@ def _guest_lines(temp, slug):
 
 
 def _sshd_lines(lines):
-    """One of each message, those that can explain a refused login first."""
+    """One of each message: failures first, then those that name a key or credential."""
     unique = {}
     for line in lines:
         line = CONTROL.sub('', ANSI.sub('', line)).replace('##[', '# #[')
-        unique.setdefault(re.sub(r'\d+', '', line), line)
-    return _non_blank(sorted(unique.values(), key=lambda x: not SSHD_CAUSE.search(x)))
+        unique.setdefault(SSHD_REPEAT.sub('', line), line)
+    return _non_blank(sorted(unique.values(), key=lambda x: (not SSHD_FAILURE.search(x), not SSHD_MENTION.search(x))))
 
 
 def _serial_path(output):

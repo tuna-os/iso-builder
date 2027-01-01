@@ -2565,32 +2565,36 @@ run_install_generic() {
 	return 4
 }
 
+# Prints each distinct message on stdin once, marked "sshd-evidence: $1:" for
+# the failure summary. Each login attempt logs the same messages with new numbers
+# and new hex values (audit SYSCALL arguments), so neither counts. Of more than
+# 30, the first 15 (boot) and the last 15 are kept.
+print_sshd_evidence() {
+	LC_ALL=C awk -v from="$1" '
+		{ key = $0; gsub(/=(0x)?[0-9a-f]+|0x[0-9a-f]+|[0-9]+/, "", key); if (!seen[key]++) line[++n] = $0 }
+		END { for (i = 1; i <= n; i++) if (i <= 15 || i > n - 15) print "sshd-evidence: " from ": " line[i] }'
+}
+
 # The guest's own account of a failed login, from the forwarded journal: what
-# sshd said, and what anyone said about its keys. The failure summary picks up
-# the "sshd-evidence:" lines. Repeats that differ only in numbers (one per login
-# attempt) are dropped, so that they do not push the boot messages out.
+# sshd said, and what anyone said about its keys.
 echo_guest_sshd_journal() {
 	echo "--- guest-side sshd messages from $(basename "$GUEST_JOURNAL") ---" >&2
 	LC_ALL=C awk 'BEGIN { RS = ""; FS = "\n" }
 		{
-			sshd = /(SYSLOG_IDENTIFIER|_SYSTEMD_UNIT|UNIT)=sshd/
+			sshd = /(SYSLOG_IDENTIFIER|_SYSTEMD_UNIT|UNIT)=(sshd|ssh[.@])/
 			for (i = 1; i <= NF; i++) if ($i ~ /^MESSAGE=/) {
 				msg = substr($i, 9)
-				key = msg
-				gsub(/[0-9]+/, "", key)
-				if ((sshd || msg ~ /authorized_keys|[Cc]redential.*ssh|ssh.*[Cc]redential|comm="sshd/) && !seen[key]++)
-					print "sshd-evidence: journal: " msg
+				if (sshd || tolower(msg) ~ /authorized_keys|\.ssh|ssh_home_t|roothome|host keys|comm="sshd|ssh.*credential|credential.*ssh|import.*credential|smbios.*credential|credential.*smbios/)
+					print msg
 			}
-		}' "$GUEST_JOURNAL" 2>/dev/null | tail -n 30 >&2 || true
+		}' "$GUEST_JOURNAL" 2>/dev/null | print_sshd_evidence journal >&2 || true
 }
 
 # The same from the serial console, for a guest that forwarded no journal.
 echo_guest_sshd_serial() {
 	echo "--- guest-side sshd evidence from serial ---" >&2
-	grep -aiE "ssh\.service|sshd|host keys|authorized_keys|credential.*ssh" "$SERIAL_LOG" 2>/dev/null |
-		tr -d '\r' |
-		awk '{ key = $0; gsub(/[0-9]+/, "", key); if (!seen[key]++) print "sshd-evidence: serial: " $0 }' |
-		tail -n 10 >&2 || true
+	grep -aiE 'ssh\.service|sshd|authorized_keys|\.ssh|ssh_home_t|roothome|host keys|ssh.*credential|credential.*ssh|import.*credential|smbios.*credential|credential.*smbios' \
+		"$SERIAL_LOG" 2>/dev/null | tr -d '\r' | print_sshd_evidence serial >&2 || true
 }
 
 # Run bootc install-to-disk via SSH, then reboot and verify the installed system.

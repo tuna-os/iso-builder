@@ -363,3 +363,25 @@ def test_ssh_failure_summary_shows_the_sshd_evidence(tmp_path):
     assert sum('sshd-vsock@' in e for e in errs) <= 1
     assert not any('##[' in e for e in errs)
     assert len(out.read_text().splitlines()) <= 12
+
+
+def test_ssh_failure_summary_counts_audit_records_with_hex_arguments_once(tmp_path):
+    cause = 'sshd-evidence: journal: Failed to load credential ssh.authorized_keys.root'
+    out = run_serial(tmp_path, 'booted\n', guest='\n'.join([
+        'ERROR: SSH not available',
+        *(f'sshd-evidence: journal: SYSCALL exit=-13 a0=ffffff9c a1={0x76b0d8f16adf + n * 0x9e3779b:x} '
+          f'a2=0x{0xbeef + n * 4099:x} comm="sshd-session"' for n in range(30)),
+        cause]))
+    errs = errors(out)
+    assert cause in errs
+    assert sum('SYSCALL' in e for e in errs) == 1
+
+
+def test_ssh_failure_summary_puts_failures_before_mere_mentions(tmp_path):
+    failures = ['sshd-evidence: journal: Unable to generate host keys',
+                'sshd-evidence: journal: avc: denied { read } for comm="sshd-session"']
+    out = run_serial(tmp_path, 'booted\n', guest='\n'.join([
+        'ERROR: SSH not available',
+        *(f'sshd-evidence: journal: Received credential ssh.authorized_keys.{chr(97 + n)}' for n in range(20)),
+        *failures]))
+    assert [e for e in errors(out) if e.startswith('sshd-evidence: ')][:2] == failures
