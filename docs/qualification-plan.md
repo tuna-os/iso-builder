@@ -5,9 +5,9 @@ from `app/public/catalog-snapshot.json` as committed (`generatedAt`
 2026-12-05). Check the snapshot again before you dispatch a cell: a newer import
 can change a status.
 
-This is a plan. No cell below was run for it, so it records no new receipt and
-no new blocking fault. `guppy:gnome` is left to
-[#833](https://github.com/tuna-os/iso-builder/issues/833).
+This plan records no new receipt. The runs made so far, `wahoo-gnome` and
+`yellowfin-niri`, failed and are described under [Batches](#batches). `guppy:gnome`
+is left to [#833](https://github.com/tuna-os/iso-builder/issues/833).
 
 ## Measure one edition
 
@@ -44,6 +44,44 @@ The order is by runner and desktop. Batch 1 needs no GPU host. The others need
 | 3 | niri | `karnataka-gpu` | `yellowfin-niri`, `albacore-niri`, `skipjack-niri`, `sailfin-niri`, `bonito-rawhide-niri` |
 | 4 | COSMIC | `karnataka-gpu` | `sailfin-cosmic`, `wahoo-cosmic`, `hummingbird-cosmic` |
 | 5 | XFCE, Pantheon | `karnataka-gpu` | `sailfin-xfce`, `guppy-xfce`, `marlin-pantheon` |
+
+Batch 1, `wahoo-gnome`:
+[run 53057081249](https://github.com/tuna-os/iso-builder/actions/runs/53057081249)
+(main at 5ea0785) failed at the step "verify exact retained ISO under current
+strict harness". The plain and the LUKS leg both ran, both reached the installer's
+summary page, and both stopped there. Neither submitted an install, so no install
+or reboot was measured. Each leg's serial log and `walkthrough-gnome.json` report
+the same error:
+
+```text
+not ok - strict GNOME GUI transaction: summary card does not exactly match the intended target or encryption: Filesystem: expected 'btrfs', observed 'XFS'
+```
+
+The plain leg's summary frame also shows `XFS`.
+
+- **Cause:** the live media sets `xfs`. Its `/etc/bootc-installer/recipe.json`
+  and `images.json` both say `"filesystem": "xfs"` for this image, while the
+  `images.json` inside the installer flatpak has no `xfs` entry. The harness
+  expects btrfs because XFS is only for EL10
+  ([#727](https://github.com/tuna-os/iso-builder/issues/727)), and `wahoo` is
+  Fedora ELN (`package_target = "eln"`). So the fault is in the live recipe from
+  tuna-os/tunaOS, and the harness check stays as it is. If ELN should count as
+  EL and keep XFS, that ruling has to change first.
+- **Second stop:** the installer bundle is not measured for GNOME
+  (`sha256:020299cea403ed4f3f7d0bbff54291101f253ea02eedaa1914c86ddafe5b4815`),
+  so the run cannot pass yet. No digest is pinned, because the walkthrough did
+  not finish. See [harness/README.md](../harness/README.md).
+- **Also seen, not the stop:** the live boot printed `not ok - /usr is read-only`,
+  and the branding report failed `boot.bls` (`branding_policy=report`).
+- **Installer log:** this failure does not need it. Note that the capture added
+  after yellowfin-niri reads only `~/.var/app/org.tunaos.Installer*`, not the
+  GNOME installer's `org.bootcinstaller.Installer`. A GNOME install that fails
+  after it is submitted would not keep its log through that capture.
+
+The other four batch 1 cells are not EL10 either, so they are likely to stop the
+same way if their live recipes also say `xfs`. This run does not show their
+recipes. `guppy:gnome` showed the same mismatch in run 51567653339. Fix the
+recipe before you dispatch the rest of batch 1.
 
 Batch 3, `yellowfin-niri`:
 [run 53065397134](https://github.com/tuna-os/iso-builder/actions/runs/53065397134)
