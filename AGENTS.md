@@ -103,7 +103,7 @@ budgets.** The two engine bugs that once made this job mostly red (a layer
 fetch hang and the wasm32 4 GiB ceiling) are fixed
 ([tacklebox#156](https://github.com/tuna-os/tacklebox/issues/156)). The
 sweep of 2026-12-31 to 2027-01-01 had 50 green cells, 26 gated cells and 3 new
-findings, whose causes are not established
+findings. The cause of one, `skipjack:xfce`, was established later
 ([docs/full-matrix-results.md](docs/full-matrix-results.md)).
 
 ## Concurrency is tuned, not boilerplate

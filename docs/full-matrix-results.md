@@ -41,9 +41,10 @@ measure them.
 ## New findings
 
 These 3 editions failed although the catalog gate did not refuse them. In all
-three, the browser build passed and the `verify-guest` step failed. **The cause
-is not established for any of them.** The errors come from each job's failure
-summary. Each finding has its own issue:
+three, the browser build passed and the `verify-guest` step failed. The causes
+for `ublue-os/aurora:stable` and `bonito:niri` are not established. A later look
+at the diagnostics established why `skipjack:xfce` stayed blank. The errors
+come from each job's failure summary. Each finding has its own issue:
 [#876](https://github.com/tuna-os/iso-builder/issues/876) for `ublue-os/aurora:stable`,
 [#877](https://github.com/tuna-os/iso-builder/issues/877) for `bonito:niri` and
 [#878](https://github.com/tuna-os/iso-builder/issues/878) for `skipjack:xfce`.
@@ -63,14 +64,11 @@ summary. Each finding has its own issue:
   painted session. See the
   [diagnosis](#bonito-niri-failures-in-runs-53055952533-and-53121706345).
   Issue: [#877](https://github.com/tuna-os/iso-builder/issues/877).
-- `skipjack:xfce` (`skipjack-xfce`, 10.2 GiB ISO): cause not established. The
+- `skipjack:xfce` (`skipjack-xfce`, 10.2 GiB ISO): the XFCE compositor, xfwl4,
+  found no render node on the hosted runner, so the screen stayed blank. The
   harness reported `ERROR: live session never painted — nothing to drive`. The
-  serial log has
-  `dracut Warning: Tacklebox: cannot mount live device /dev/disk/by-label/TUNAOS`,
-  but later lines show that the overlay root mounted, so this warning is not
-  shown to be the cause. This edition passed in the
-  [2026-12-22 sweep](#the-2026-12-22-sweep). See the
-  [diagnosis](#skipjack-xfce-failure-in-run-53055952533)
+  cell passed in a later run, but that run did not paint a session either. See
+  the [diagnosis](#skipjack-xfce-failure-in-run-53055952533)
   ([#878](https://github.com/tuna-os/iso-builder/issues/878)).
 
 ## The 2026-12-22 sweep
@@ -340,42 +338,80 @@ path on the pulled image. For a composefs-native image it adds
 
 ## Skipjack XFCE failure in run 53055952533
 
-[53055952533](https://github.com/tuna-os/iso-builder/actions/runs/53055952533)
-is the latest full sweep; its totals are at the top of this file.
-`skipjack:xfce` (`skipjack-xfce`) built its ISO (10.2 GiB) and failed at
-`verify-guest` ([#878](https://github.com/tuna-os/iso-builder/issues/878)):
+For [#878](https://github.com/tuna-os/iso-builder/issues/878), from the
+`full-skipjack-xfce-diag` artifacts of two runs. Both guests report
+`IMAGE_VERSION=xfce-139dcd8`, and both ran on a hosted runner with
+`-vga virtio headless (virgl unavailable)`.
+
+| Run | Commit | tacklebox | Cell result |
+|---|---|---|---|
+| [53055952533](https://github.com/tuna-os/iso-builder/actions/runs/53055952533) (the latest full sweep) | `80a1e67` | `d5324fb` | red |
+| [53122953046](https://github.com/tuna-os/iso-builder/actions/runs/53122953046) (`only=skipjack-xfce`) | `5a54d8b` | `2284b04` | green |
+
+**The cell is green in the later run, but neither run shows a painted desktop.**
+No documented exception is added.
+
+### Proven: xfwl4 could not draw, in both runs
+
+The guest journal of the green run has, at 10:34:31:
 
 ```text
-ERROR: live session never painted — nothing to drive
-serial: dracut Warning: Tacklebox: cannot mount live device /dev/disk/by-label/TUNAOS
+WARN xfwl4::backend::udev::device: failed to initialize gpu err=NoRenderNode
+ERROR xfwl4: Failed to initialize primary GPU node
 ```
 
-**The cause is not established, and the cell is not a documented exception.**
-The diagnosis below comes from the job's failure summary, as #878 reports it,
-and from the engine source. Nobody has read the `full-skipjack-xfce-diag`
-artifact for it.
+The red run's journal has the same two messages. In both, greetd then repeats
+`error: check_children: greeter exited without creating a session` and ends with
+`greetd.service: Failed with result 'start-limit-hit'`, at 75.3 s (red) and
+15.0 s (green) after the kernel started. The `10-ready` frames of the two runs
+are byte-identical and all black (standard deviation 0). In the green run, all
+seven walkthrough frames are blank too, and the `live-desktop` checkpoint
+reports `outcome: unsupported (no-virgl)`.
 
-- The error means that the framebuffer stayed blank for the whole paint wait
-  (120 s by default).
-- The dracut warning alone does not show a failed boot. Later serial lines show
-  the overlay root mounted and the runtime checks running at about 66 s.
-- The run used tacklebox `d5324fb`. The mount step that prints the warning is
-  the same in `v0.2.0` (the engine of the 2026-12-22 sweep, where the cell
-  passed), `d5324fb` and `cfc70ce`.
-- Not proven: a 60 s early-boot stall left too little of the paint wait. Up to
-  `d5324fb`, the boot hook ran `udevadm control --reload` before udevd started
-  when it had no initqueue directory, and that call waits 60 s.
-  [`cfc70ce`](https://github.com/tuna-os/iso-builder/pull/872) removes the call.
-  `v0.2.0` also had it, so it does not explain the change by itself, and it is
-  not known whether this image takes that branch.
+The [README](../README.md#where-the-guest-runs-runner) describes this limit of
+hosted runners.
 
-Next measurement: dispatch `ci.yml` on `main` with `run_full=true` and
-`only=skipjack-xfce`. `main` now pins a later tacklebox that includes the
-`cfc70ce` change, so a green cell does not tell an intermittent failure from one
-that an engine bump removed. In both results, read `serial.log` in the
-diagnostics artifact: the time of the first kernel and userspace lines shows
-whether a 60 s gap exists, and the display manager lines show why a red cell
-stayed blank.
+### Proven: why one run was green
+
+The harness takes `00-boot` 5 s after QEMU starts, then waits up to 120 s for a
+frame with a standard deviation above 0.02.
+
+- Green run: the GRUB menu was still on the screen. The log says
+  `10-ready painted on attempt 1 (stddev=0.0893801)`. The harness then saw
+  boot loader text and waited for the session. Every later frame was blank. That
+  wait does not fail the run when it times out, so the log then says
+  `live session painted`.
+- Red run: GRUB had gone. `00-boot` shows only `` Booting `Skipjack (live)' ``
+  and a cursor (0.0159). No frame passed, so the cell failed after
+  `10-ready still blank after 120s`.
+
+So the green result is a false pass of the paint check in
+[`harness/scripts/iso-e2e.sh`](../harness/scripts/iso-e2e.sh) (`published`
+mode): a GRUB frame satisfies it. This is a fault in this repository's harness.
+This record does not change it. The walkthrough is advisory and did not fail the
+cell.
+
+### Seen in the logs, but not the cause of the blank screen
+
+- A 60 s early-boot stall, in the red run only:
+  `Startup finished in 604ms (kernel) + 1min 1.820s (initrd) + 7.432s (userspace)`,
+  against `554ms (kernel) + 1.603s (initrd) + 6.966s (userspace)` in the green
+  run. greetd failed after boot in both.
+- `dracut Warning: Tacklebox: cannot mount live device /dev/disk/by-label/TUNAOS`
+  appears four times in both runs, and both then mounted `/sysroot`.
+- `bootloader-update.service` failed in both runs.
+
+### Not proven
+
+- That [`cfc70ce`](https://github.com/tuna-os/iso-builder/pull/872), which
+  removes a `udevadm control --reload` call that waits 60 s, is what removed the
+  stall. The timing fits, but the logs do not name the call.
+- That the engine bump changed which frame the harness caught. The stall is
+  after GRUB, and the capture is timed from the start of QEMU.
+- That xfwl4 draws with a render node. Neither run had one.
+- Whether the pass in the [2026-12-22 sweep](#the-2026-12-22-sweep), or other
+  green cells, also passed the paint check on a GRUB frame. Their artifacts were
+  not read for this record.
 
 ## Bonito niri failures in runs 53055952533 and 53121706345
 
@@ -457,15 +493,12 @@ The baseline has all of these too:
 
 ## What is still open
 
-- The 3 [new findings](#new-findings) of run 53055952533. None has a full cause
-  yet:
+- 2 of the [new findings](#new-findings) of run 53055952533. Neither has a full
+  cause yet:
   - `ublue-os/aurora:stable`: [#876](https://github.com/tuna-os/iso-builder/issues/876).
   - `bonito:niri`: [#877](https://github.com/tuna-os/iso-builder/issues/877). It
     needs one GPU-runner run with the VNC capture (see its
     [diagnosis](#bonito-niri-failures-in-runs-53055952533-and-53121706345)).
-  - `skipjack:xfce`: [#878](https://github.com/tuna-os/iso-builder/issues/878).
-    No later run of this cell is recorded (see its
-    [diagnosis](#skipjack-xfce-failure-in-run-53055952533)).
 - A new `run_full` sweep is due after the later tacklebox bumps (see
   [Freshness](#freshness)). [#126](https://github.com/tuna-os/iso-builder/issues/126)
   tracks it.
