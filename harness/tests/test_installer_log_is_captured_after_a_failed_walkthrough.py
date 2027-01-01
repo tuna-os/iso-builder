@@ -38,7 +38,12 @@ def test_the_probe_reads_the_end_of_the_installer_log(tmp_path):
     assert 'the real error' in got
 
 
-def test_installer_log_mode_logs_in_and_writes_only_that_probe(tmp_path):
+def run_installer_log_mode(tmp_path, lost=0):
+    """Run --installer-log against a fake getty and shell.
+
+    The shell never sees the first `lost` characters typed after the login
+    name, as if something else on the console had read them.
+    """
     sock = tmp_path / 'c.sock'
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(str(sock))
@@ -47,15 +52,24 @@ def test_installer_log_mode_logs_in_and_writes_only_that_probe(tmp_path):
     def getty():
         conn, _ = srv.accept()
         buf = b''
+        logged_in, left = False, lost
         while data := conn.recv(4096):
             buf += data
             while b'\r' in buf:
                 line, buf = buf.split(b'\r', 1)
-                if b'BEGIN_' in line:
+                if logged_in and line:
+                    line, left = line[left:], max(0, left - len(line))
+                if line == b'liveuser':
+                    logged_in = True
+                elif line.startswith(b'echo BEGIN_'):
                     name = line.split(b'echo ')[1].split(b';')[0].replace(b"''", b'')[6:]
                     conn.sendall(b'BEGIN_' + name + b'\r\nthe real error\r\nEND_' + name + b'\r\n')
-                elif not line:
+                elif line == b'echo $((6000+7))':
+                    conn.sendall(line + b'\r\n6007\r\n')
+                elif not logged_in:
                     conn.sendall(b'host login: ')
+                elif line:
+                    conn.sendall(b'-bash: syntax error\r\n')
 
     threading.Thread(target=getty, daemon=True).start()
     out = tmp_path / 'installer-log.txt'
@@ -65,9 +79,20 @@ def test_installer_log_mode_logs_in_and_writes_only_that_probe(tmp_path):
         assert diag.main() == 0
     finally:
         sys.argv = argv
-    text = out.read_text()
+    return out.read_text()
+
+
+def test_installer_log_mode_logs_in_and_writes_only_that_probe(tmp_path):
+    text = run_installer_log_mode(tmp_path)
     assert '===== installer-log =====\nthe real error' in text
     assert text.count('=====') == 2
+
+
+def test_input_lost_after_login_does_not_cost_the_log(tmp_path):
+    # Run 53090691906: the first 62 characters of the probe command never
+    # reached bash, on both legs, and both captures read "(timed out)".
+    text = run_installer_log_mode(tmp_path, lost=62)
+    assert '===== installer-log =====\nthe real error' in text
 
 
 def run_capture(tmp_path, python_rc=0):

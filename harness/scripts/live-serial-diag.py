@@ -97,7 +97,14 @@ def login(port, seconds):
     if got is not None:
         port.send('')
     time.sleep(4)
-    port.send('')
+    # Something on the console can still be reading and discard what is typed:
+    # run 53090691906 lost the first 62 characters of the installer-log probe.
+    # Send no probe until the shell has answered. The line has no quotes, so a
+    # cut-off copy cannot leave the shell waiting for a closing one.
+    for _ in range(6):
+        port.send('echo $((6000+7))')
+        if port.read_until(rb'[\r\n]6007\r?\n', 5) is not None:
+            return
 
 
 def probe(port, out, label, command, token):

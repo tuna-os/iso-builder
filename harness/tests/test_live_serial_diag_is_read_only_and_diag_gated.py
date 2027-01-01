@@ -56,6 +56,8 @@ def fake_getty(path, ready):
                 if token:
                     name = (token[1] + token[2]).decode()
                     reply = f'BEGIN_{name}\r\nprobe-output\r\nEND_{name}\r\n$ '.encode()
+                elif line == b'echo $((6000+7))':
+                    reply = b'\r\n6007\r\n$ '
                 conn.sendall(reply)
 
 
