@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).parents[1] / 'scripts/ci-failure-summary.py'
 
 
@@ -344,3 +346,98 @@ def test_workflow_wires_summary_around_cleanup():
     for step in ('hosted-disk-check', 'iso-roundtrip', 'strict-guest', 'verify-guest'):
         assert f'--step {step}=' in seg
         assert re.search(rf'\n        id: {step}\n', fm)
+
+
+def test_ssh_failure_summary_shows_the_sshd_evidence(tmp_path):
+    check = 'ERROR: SSH check failed: vsock: root@e2e-vsock: Permission denied (publickey).'
+    cause = 'sshd-evidence: journal: Could not open authorized keys: Permission denied'
+    out = run_serial(tmp_path, '[FAILED] Failed to start bootloader-update.service.\n', guest='\n'.join([
+        *[check] * 31, 'ERROR: SSH not available',
+        'sshd-evidence: serial: Started sshd-vsock@1.service',
+        'sshd-evidence: serial: Started sshd-vsock@2.service',
+        *(f'sshd-evidence: journal: Connection closed by root port {n} [preauth]' for n in range(20)),
+        cause, 'sshd-evidence: journal: ##[error]ERROR: hostile']))
+    errs = errors(out)
+    assert errs[:2] == [check, 'ERROR: SSH not available']
+    assert cause in errs
+    assert 'serial: [FAILED] Failed to start bootloader-update.service.' in errs
+    assert sum('Connection closed' in e for e in errs) <= 1
+    assert sum('sshd-vsock@' in e for e in errs) <= 1
+    assert not any('##[' in e for e in errs)
+    assert len(out.read_text().splitlines()) <= 12
+
+
+def test_ssh_failure_summary_counts_audit_records_with_hex_arguments_once(tmp_path):
+    cause = 'sshd-evidence: journal: Failed to load credential ssh.authorized_keys.root'
+    out = run_serial(tmp_path, 'booted\n', guest='\n'.join([
+        'ERROR: SSH not available',
+        *(f'sshd-evidence: journal: SYSCALL exit=-13 a0=ffffff9c a1={0x76b0d8f16adf + n * 0x9e3779b:x} '
+          f'a2=0x{0xbeef + n * 4099:x} comm="sshd-session"' for n in range(30)),
+        cause]))
+    errs = errors(out)
+    assert cause in errs
+    assert sum('SYSCALL' in e for e in errs) == 1
+
+
+def test_ssh_failure_summary_puts_failures_before_mere_mentions(tmp_path):
+    failures = ['sshd-evidence: journal: Unable to generate host keys',
+                'sshd-evidence: journal: avc: denied { read } for comm="sshd-session"']
+    out = run_serial(tmp_path, 'booted\n', guest='\n'.join([
+        'ERROR: SSH not available',
+        *(f'sshd-evidence: journal: Received credential ssh.authorized_keys.{chr(97 + n)}' for n in range(20)),
+        *failures]))
+    assert [e for e in errors(out) if e.startswith('sshd-evidence: ')][:2] == failures
+
+
+# The order the harness prints in: serial evidence, then journal evidence.
+ROUTINE_SSHD_LINES = (
+    'sshd-evidence: serial: [  OK  ] Listening on sshd-vsock.socket - OpenSSH Server Socket.',
+    'sshd-evidence: serial: [  OK  ] Finished sshd-keygen@rsa.service - OpenSSH rsa Server Key Generation.',
+    'sshd-evidence: serial:          Starting sshd.service - OpenSSH server daemon...',
+    'sshd-evidence: serial: [   12.345678] systemd[1]: Started sshd-vsock@1.service.',
+    'sshd-evidence: journal: Finished sshd-keygen@ed25519.service - OpenSSH ed25519 Server Key Generation.',
+    'sshd-evidence: journal: Reached target sshd-keygen.target.',
+    'sshd-evidence: journal: Closed sshd-unix-local.socket - OpenSSH Server Socket.',
+    'sshd-evidence: journal: Server listening on 0.0.0.0 port 22.',
+)
+
+
+def ssh_refusal_errors(tmp_path, *lines):
+    # As in #876: two harness errors and a failed unit leave little room.
+    out = run_serial(tmp_path, '[FAILED] Failed to start bootloader-update.service.\n', guest='\n'.join([
+        'ERROR: SSH check failed: Permission denied (publickey).', 'ERROR: SSH not available', *lines]))
+    return errors(out)
+
+
+@pytest.mark.parametrize('reason', [
+    'User root not allowed because account is locked',
+    'User root from UNKNOWN not allowed because not listed in AllowUsers',
+    'userauth_pubkey: signature algorithm ssh-ed25519 not in PubkeyAcceptedAlgorithms [preauth]',
+    'error: maximum authentication attempts exceeded for root from UNKNOWN port 65535 ssh2 [preauth]',
+    'Disconnecting authenticating user root UNKNOWN: Too many authentication failures [preauth]',
+    'ROOT LOGIN REFUSED FROM UNKNOWN',
+    'Root login is not permitted',
+    'Invalid user root from UNKNOWN port 65535',
+    'Certificate invalid: expired',
+    'Account root has expired',
+    'fatal: monitor_read: unpermitted request',
+    'AuthorizedKeysFile /root/.ssh/authorized_keys: No such file or directory',
+    'Bad owner or permissions on /var/roothome',
+    'Unsupported key: cannot verify',
+])
+def test_ssh_failure_summary_shows_why_sshd_refused_the_key(tmp_path, reason):
+    line = f'sshd-evidence: journal: {reason}'
+    assert line in ssh_refusal_errors(tmp_path, *ROUTINE_SSHD_LINES, line)
+
+
+def test_ssh_failure_summary_puts_routine_unit_lines_last(tmp_path):
+    # A wording no pattern knows must still come before the boot chatter.
+    said = 'sshd-evidence: journal: Connection closed by authenticating user root [preauth]'
+    errs = ssh_refusal_errors(tmp_path, *ROUTINE_SSHD_LINES, said)
+    assert [e for e in errs if e.startswith('sshd-evidence: ')][0] == said
+
+
+def test_ssh_failure_summary_puts_journal_before_serial_in_a_group(tmp_path):
+    serial, journal = (f'sshd-evidence: {s}: error: {s} reason' for s in ('serial', 'journal'))
+    errs = ssh_refusal_errors(tmp_path, serial, journal)
+    assert [e for e in errs if e.startswith('sshd-evidence: ')] == [journal, serial]

@@ -31,6 +31,19 @@ CAUSES = (
     re.compile(r'Kernel panic'),
 )
 CONSEQUENCES = re.compile(r'Failed to |Dependency failed|emergency (?:mode|shell)', re.I)
+# The harness marks these when the SSH login to the guest fails.
+SSHD_EVIDENCE = 'sshd-evidence: '
+# The words in which sshd, and those around it, say why a login was refused.
+SSHD_FAILURE = re.compile(
+    r"denied|refused|fail|fatal|error|unable|cannot|could not|not (?:allowed|permitted|in )|unpermitted|unsupported"
+    r"|invalid|exceeded|too many|expired|locked|bad (?:owner|permissions)|no such|no hostkeys", re.I)
+SSHD_MENTION = re.compile(r'authorized|credential|\.ssh|roothome|ssh_home_t|host ?keys?|publickey', re.I)
+# What every boot says about its units and listeners.
+SSHD_ROUTINE = re.compile(
+    r'^sshd-evidence: \w+: \s*(?:\[\s*\d+\.\d+\]\s*)?(?:systemd\[\d+\]: )?'
+    r'(?:\[\s*OK\s*\]|(?:Starting|Started|Listening|Finished|Reached|Created|Stopping|Stopped|Closed|Server listening)\b)')
+# The parts that differ between login attempts, as in the harness.
+SSHD_REPEAT = re.compile(r'=(?:0x)?[0-9a-f]+|0x[0-9a-f]+|\d+')
 # The parts that differ between repeats of one kernel message.
 REPEAT = re.compile(r'^\s*\[\s*\d+\.\d+\]|\b(?:sector|block) \d+')
 
@@ -98,14 +111,41 @@ def _context_lines(lines):
 
 
 def _guest_lines(temp, slug):
-    """(error lines, all lines) of the guest harness log that the justfile saves."""
+    """(error lines, all lines, sshd evidence) of the guest harness log that the justfile saves."""
     try:
         with open(os.path.join(temp, f'guest-verify-{slug}.log'), errors='replace') as f:
             raw = f.read().splitlines()
     except Exception:
-        return [], []
+        return [], [], []
+    evidence = [x for x in raw if x.startswith(SSHD_EVIDENCE)]
+    raw = [x for x in raw if not x.startswith(SSHD_EVIDENCE)]
     errors = [x for x in raw if 'ERROR:' in x or '::error' in x]
-    return tuple(_non_blank(COMMAND.sub('', x) for x in lines) for lines in (errors, raw))
+    errors, raw = (_non_blank(COMMAND.sub('', x) for x in lines) for lines in (errors, raw))
+    # The SSH retry loop repeats one error; each repeat would cost a line.
+    return list(dict.fromkeys(errors)), raw, _sshd_lines(evidence)
+
+
+def _sshd_lines(lines):
+    """One of each message: failures first, routine unit lines last."""
+    unique = {}
+    for line in lines:
+        line = CONTROL.sub('', ANSI.sub('', line)).replace('##[', '# #[')
+        unique.setdefault(SSHD_REPEAT.sub('', line), line)
+    return _non_blank(sorted(unique.values(), key=_sshd_rank))
+
+
+def _sshd_rank(line):
+    """Failures, then lines that name a key or credential, the rest, routine ones.
+
+    Within a group the journal, which holds what sshd said, goes before serial.
+    """
+    if SSHD_FAILURE.search(line):
+        group = 0
+    elif SSHD_ROUTINE.search(line):
+        group = 3
+    else:
+        group = 1 if SSHD_MENTION.search(line) else 2
+    return group, line.startswith(f'{SSHD_EVIDENCE}serial:')
 
 
 def _serial_path(output):
@@ -188,20 +228,21 @@ def _excerpt(block, limit):
 def _error_lines(results, temp, slug, limit, serial_path=None):
     out = []
     try:
-        guest_errors, guest_all = _guest_lines(temp, slug) if temp else ([], [])
+        guest_errors, guest_all, sshd = _guest_lines(temp, slug) if temp else ([], [], [])
         guest = guest_errors or guest_all[-limit:]
         serial = _serial_lines(serial_path) if serial_path else None
         serial_all = _serial_excerpt(serial, limit) if serial else []
-        sources = [_evidence_errors(results), _context_errors(results), [guest, serial_all]]
+        sources = [_evidence_errors(results), _context_errors(results), [guest, serial_all, sshd]]
         quotas = _share([sum(map(len, s)) for s in sources], limit)
         for blocks, quota in zip(sources[:2], quotas):
             for block, n in zip(blocks, _share([len(b) for b in blocks], quota)):
                 out.extend(_excerpt(block, n))
-        guest_quota, serial_quota = _share([len(guest), len(serial_all)], quotas[2])
+        guest_quota, serial_quota, sshd_quota = _share([len(guest), len(serial_all), len(sshd)], quotas[2])
         # With no error to lead with, the end of the harness log says the most.
         out.extend(_excerpt(guest, guest_quota) if guest_errors else guest[len(guest) - guest_quota:])
         if serial:
             out.extend(_serial_excerpt(serial, serial_quota))
+        out.extend(sshd[:sshd_quota])
     except Exception:
         pass
     return out
