@@ -41,9 +41,10 @@ measure them.
 ## New findings
 
 These 3 editions failed although the catalog gate did not refuse them. In all
-three, the browser build passed and the `verify-guest` step failed. The causes
-for `ublue-os/aurora:stable` and `bonito:niri` are not established. A later look
-at the diagnostics established why `skipjack:xfce` stayed blank. The errors
+three, the browser build passed and the `verify-guest` step failed. The cause
+for `ublue-os/aurora:stable` is not established. Later looks at the diagnostics
+established why `bonito:niri` and `skipjack:xfce` stayed blank in this sweep.
+`bonito:niri` has since passed on the GPU runner. The errors
 come from each job's failure summary. Each finding has its own issue:
 [#876](https://github.com/tuna-os/iso-builder/issues/876) for `ublue-os/aurora:stable`,
 [#877](https://github.com/tuna-os/iso-builder/issues/877) for `bonito:niri` and
@@ -58,7 +59,9 @@ come from each job's failure summary. Each finding has its own issue:
   This edition passed in [run 51581900579](#aurora-run-51581900579).
   Issue: [#876](https://github.com/tuna-os/iso-builder/issues/876).
 - `bonito:niri` (`bonito-niri`, 12.9 GiB ISO): on the hosted runner niri had
-  no renderer. The cause of the later GPU-runner failure is not established. The
+  no renderer. The cell is green on `main` in the later GPU-runner
+  [run 53130187066](https://github.com/tuna-os/iso-builder/actions/runs/53130187066),
+  which shows a painted niri session with the installer. In this sweep the
   harness reported `ERROR: live session never painted — nothing to drive`. The
   green result in the [2026-12-22 sweep](#the-2026-12-22-sweep) does not show a
   painted session. See the
@@ -427,7 +430,8 @@ cell.
 ## Bonito niri failures in runs 53055952533 and 53121706345
 
 For [#877](https://github.com/tuna-os/iso-builder/issues/877), from the
-`full-bonito-niri-diag` artifacts of three runs. All three built from the same
+`full-bonito-niri-diag` artifacts of four runs, including the later green run
+53130187066. All four built from the same
 source image (`bonito:niri`, `sha256:07b17beacc9b…`, `IMAGE_VERSION=niri-e2e41cd`).
 
 | Run | Commit | Runner and display | Result |
@@ -435,12 +439,49 @@ source image (`bonito:niri`, `sha256:07b17beacc9b…`, `IMAGE_VERSION=niri-e2e41
 | [51069906969](https://github.com/tuna-os/iso-builder/actions/runs/51069906969) (baseline) | `0f94744` | hosted, no virgl | green |
 | [53055952533](https://github.com/tuna-os/iso-builder/actions/runs/53055952533) | `80a1e67` | hosted, `-vga virtio` | red |
 | [53121706345](https://github.com/tuna-os/iso-builder/actions/runs/53121706345) | `5a54d8b` | `tuna-iso-gpu`, `virtio-vga-gl` | red |
+| [53130187066](https://github.com/tuna-os/iso-builder/actions/runs/53130187066) | `66ca15e` | GPU runner, `virtio-vga-gl` | green |
 
-**The cell is not green, and no exception is granted.**
+**The cell is green on `main` as of run 53130187066.** No exception is needed.
+
+### GPU runner with VNC capture: niri painted
+
+Run 53130187066 built from `bonito:niri` at
+`sha256:07b17beacc9b71db0f4c30b6f877fa79df9e4e08c65b50fd39f874c8a36e2ad3`
+(`linux/amd64` manifest `sha256:650a61acb54f…`), at commit
+[`66ca15e`](https://github.com/tuna-os/iso-builder/commit/66ca15edd5d3a469f8ef77515527e09f5e68c06d).
+
+- Display: the harness log says `GPU: virgl (virtio-vga-gl + egl-headless
+  /dev/dri/renderD128 + vnc surface)`. The artifact does not record the runner
+  label. Hosted runners have no virgl, so this was the GPU runner.
+- Capture: `vncdo` over VNC, for both `00-boot` and `10-ready`.
+- Screen: `00-boot` shows only the boot loader's `` Booting `Bonito (live)' ``.
+  `10-ready` first painted on the third attempt. The final frame shows the niri
+  wallpaper, the `Bonito Installer` window at `Step 1 of 9 · Welcome`, and niri's
+  `Important Hotkeys` overlay (standard deviation 0.321).
+- Checkpoints: `live-desktop` passed, with pixel checks enforced.
+  `installed-login` and the three optional `installed-*` or TPM checkpoints
+  reported `frame-missing`, because this cell installs nothing. The one enforced
+  failure, `installed-login`, is a warning and does not fail the cell.
+- Walkthrough: **it captured no frames** (2 assertions passed, 9 failed). It is
+  advisory. This run therefore shows the installer's first screen only, not that
+  the installer responds to input.
+
+The overlay shows `(not bound)` for each of its hotkeys. This record does not
+establish why.
+
+The run shows two faults in
+[`harness/scripts/iso-e2e.sh`](../harness/scripts/iso-e2e.sh) (`published`
+mode). Neither failed the cell, and this record does not change them:
+
+- The walkthrough gets no `--vnc` option, so it looks for `walkthrough/vnc.sock`.
+  QEMU's socket is `vnc.sock` in the directory above.
+- The wait for the boot loader to go reads `10-ready.ppm`. A VNC capture writes
+  only `10-ready.png`, so the log repeats `still on the bootloader` until the
+  240 s cap, although the frame is painted.
 
 ### Screen
 
-The `10-ready` frame of all three runs is black except for the boot loader's
+The `10-ready` frame of the first three runs is black except for the boot loader's
 `` Booting `Bonito (live)' `` and a cursor (standard deviation 0.0151, below the
 0.02 paint threshold).
 
@@ -468,10 +509,10 @@ Later it repeated `error doing early import: Error::DeviceMissing`. The journal
 records no OOM kill or core dump, and niri was still logging when it ended. So
 on this runner niri ran but could not draw. This is the limit that the
 [README](../README.md#where-the-guest-runs-runner) describes for hosted runners.
-The other two runs kept no guest journal. The baseline used the same kind of
+The baseline and run 53121706345 kept no guest journal. The baseline used the same kind of
 display and showed the same black screen.
 
-### GPU runner: not established
+### The earlier GPU run: its frames do not show what niri drew
 
 The harness configured a virgl device (`GPU: virgl (virtio-vga-gl + egl-headless
 /dev/dri/renderD128 + vnc surface)`). The serial log has no kernel, DRM or niri
@@ -485,15 +526,14 @@ only by the strict guest route, not by `full-guest-verify`. Both
 `10-ready.ppm` files from the red runs are byte-identical, although one guest had
 virgl and the other had none.
 
-`full-guest-verify` now installs `vncdo` on a runner with a render node. The
-measurement that settles the cause is a `run_full` dispatch on `main` with
-`only=bonito-niri` and `runner=karnataka-gpu`. A painted `10-ready.png` means the
-old capture was the fault. A black one means the guest does not draw under
-virgl, and then niri's own log is needed.
+`full-guest-verify` now installs `vncdo` on a runner with a render node. With
+it, run 53130187066 captured a painted session from the same source image. So a
+black `screendump` frame does not show that the guest failed to draw. The guest
+of run 53121706345 was not itself observed.
 
 ### Not the cause
 
-The baseline has all of these too:
+The baseline has all of these too, and so does the green run 53130187066:
 
 - `bootloader-update.service` failed.
 - `boot.bls` failed: the live medium has no boot loader entries under `/boot`,
@@ -504,12 +544,9 @@ The baseline has all of these too:
 
 ## What is still open
 
-- 2 of the [new findings](#new-findings) of run 53055952533. Neither has a full
-  cause yet:
-  - `ublue-os/aurora:stable`: [#876](https://github.com/tuna-os/iso-builder/issues/876).
-  - `bonito:niri`: [#877](https://github.com/tuna-os/iso-builder/issues/877). It
-    needs one GPU-runner run with the VNC capture (see its
-    [diagnosis](#bonito-niri-failures-in-runs-53055952533-and-53121706345)).
+- 1 of the [new findings](#new-findings) of run 53055952533 does not have a
+  full cause yet: `ublue-os/aurora:stable`,
+  [#876](https://github.com/tuna-os/iso-builder/issues/876).
 - A new `run_full` sweep is due after the later tacklebox bumps (see
   [Freshness](#freshness)). [#126](https://github.com/tuna-os/iso-builder/issues/126)
   tracks it.
