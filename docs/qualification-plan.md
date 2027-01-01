@@ -193,11 +193,57 @@ and a search of the serial logs found no installer error. The owner of the fault
 (fisherman, the niri installer, the image or the harness) is not known, and no
 digest is pinned.
 
-`harness/scripts/live-serial-diag.py` now sends a short command until the shell
-answers, and only then sends a probe. A unit test covers this; no guest has run
-it yet. Run `yellowfin-niri` again and read both log files before you dispatch
-the rest of batch 3. The other four niri cells use the same installer and are
-likely to fail the same way. Whether other batches share the fault is not known.
+`harness/scripts/live-serial-diag.py` was then changed (#867) to send a short
+command until the shell answers, and only then send a probe. The next run shows
+that the capture works.
+
+[Run 53104151344](https://github.com/tuna-os/iso-builder/actions/runs/53104151344)
+(main at 89095ee, `strict_install_mode=both`) is red. The installer accepted both
+installs, and both ended on "Step 9 of 9 - Done" with `installer reported
+failure`. Both installer logs are complete up to the exit (long lines are cut at
+400 characters).
+
+| Leg | Failed step | Last progress step |
+|---|---|---|
+| plain | creating the user (`user_failed`) | 7 of 8, "Configuring installed system" |
+| LUKS | creating the user (`user_failed`) | 8 of 9, "Configuring installed system" |
+
+`installer-log-plain.txt` and `installer-log-luks.txt` hold the same error. In
+these lines, `<deploy>` replaces the long deployment path, and `[...]` marks a cut.
+No line holds a password or a key.
+
+```text
++ chroot <deploy> useradd --create-home --shell /bin/bash --groups wheel tunaose2e
+useradd: /etc/skel/.bash_logout: Bad file descriptor
+useradd: /usr/etc/skel/.bash_profile: Bad file descriptor
+Creating mailbox file: No such file or directory
++ mv <deploy>/var/home/tunaose2e /mnt/fisherman-target/ostree/deploy/default/var/home/tunaose2e
++ chroot <deploy> chpasswd
+chpasswd: cannot open /etc/passwd
+[...]
+fisherman: fatal: creating user: chpasswd (<deploy>): chroot <deploy> chpasswd: exit status 1
+=== install exited: exit status 1 ===
+```
+
+- **Shown:** partitioning, encryption (LUKS leg), the OS deploy, the bootloader
+  and the Flatpak copy all finished. `useradd` printed the errors above and the
+  install went on. `chpasswd` then exited 1, and fisherman stopped. No reboot of
+  an installed system was measured.
+- **Owner (inferred):** the failing step is in fisherman, the install backend,
+  which creates the user in a chroot of the new ostree deployment. The logs do
+  not show why `/etc/passwd` cannot be opened there. It can be how fisherman
+  prepares that chroot, or the `yellowfin:niri` image. The harness only drives
+  the installer's screens, and nothing shows a fault in it or in the niri
+  front end.
+- **Installer digest:**
+  `sha256:04da7799b96bc61a534137e988bfaea985359a08391c7c7242197ef7bab666a7`,
+  unmeasured. None is pinned: both installs failed.
+
+**Next:** fix the user creation in fisherman (or in the image, if that is where
+the cause is), then run `yellowfin-niri` again with a live image that has the
+fix. Do not dispatch the rest of batch 3 until then. The other four niri cells
+use the same installer and are likely to fail the same way. Whether the earlier
+niri runs or other batches share this fault is not known.
 
 `flounder-sid-kde` is first in batch 2 because `flounder-sid:kde-nvidia` can
 inherit its receipt.
