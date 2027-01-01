@@ -41,7 +41,9 @@ measure them.
 These 3 editions failed although the catalog gate did not refuse them. In all
 three, the browser build passed and the `verify-guest` step failed. **The cause
 is not established for any of them.** The errors come from each job's failure
-summary. Each finding has its own issue, filed from
+summary. Each finding has its own issue:
+[#878](https://github.com/tuna-os/iso-builder/issues/878) for `skipjack:xfce`,
+and for the other two an issue filed from
 [#857](https://github.com/tuna-os/iso-builder/issues/857).
 
 - `ublue-os/aurora:stable` (`aurora-stable`, 9.4 GiB ISO): cause not
@@ -61,7 +63,9 @@ summary. Each finding has its own issue, filed from
   `dracut Warning: Tacklebox: cannot mount live device /dev/disk/by-label/TUNAOS`,
   but later lines show that the overlay root mounted, so this warning is not
   shown to be the cause. This edition passed in the
-  [2026-12-22 sweep](#the-2026-12-22-sweep).
+  [2026-12-22 sweep](#the-2026-12-22-sweep). See the
+  [diagnosis](#skipjack-xfce-failure-in-run-53055952533)
+  ([#878](https://github.com/tuna-os/iso-builder/issues/878)).
 
 ## The 2026-12-22 sweep
 
@@ -327,11 +331,53 @@ path on the pulled image. For a composefs-native image it adds
 [53055952533](https://github.com/tuna-os/iso-builder/actions/runs/53055952533),
 `bluefin-dakota` then passed the LUKS install and reboot.
 
+## Skipjack XFCE failure in run 53055952533
+
+[53055952533](https://github.com/tuna-os/iso-builder/actions/runs/53055952533)
+is the latest full sweep; its totals are at the top of this file.
+`skipjack:xfce` (`skipjack-xfce`) built its ISO (10.2 GiB) and failed at
+`verify-guest` ([#878](https://github.com/tuna-os/iso-builder/issues/878)):
+
+```text
+ERROR: live session never painted — nothing to drive
+serial: dracut Warning: Tacklebox: cannot mount live device /dev/disk/by-label/TUNAOS
+```
+
+**The cause is not established, and the cell is not a documented exception.**
+The diagnosis below comes from the job's failure summary, as #878 reports it,
+and from the engine source. Nobody has read the `full-skipjack-xfce-diag`
+artifact for it.
+
+- The error means that the framebuffer stayed blank for the whole paint wait
+  (120 s by default).
+- The dracut warning alone does not show a failed boot. Later serial lines show
+  the overlay root mounted and the runtime checks running at about 66 s.
+- The run used tacklebox `d5324fb`. The mount step that prints the warning is
+  the same in `v0.2.0` (the engine of the 2026-12-22 sweep, where the cell
+  passed), `d5324fb` and `cfc70ce`.
+- Not proven: a 60 s early-boot stall left too little of the paint wait. Up to
+  `d5324fb`, the boot hook ran `udevadm control --reload` before udevd started
+  when it had no initqueue directory, and that call waits 60 s.
+  [`cfc70ce`](https://github.com/tuna-os/iso-builder/pull/872) removes the call.
+  `v0.2.0` also had it, so it does not explain the change by itself, and it is
+  not known whether this image takes that branch.
+
+Next measurement: dispatch `ci.yml` on `main` with `run_full=true` and
+`only=skipjack-xfce`. `main` now pins tacklebox `cfc70ce`, so a green cell does
+not tell an intermittent failure from one that the engine bump removed. In both
+results, read `serial.log` in the diagnostics artifact: the time of the first
+kernel and userspace lines shows whether a 60 s gap exists, and the display
+manager lines show why a red cell stayed blank.
+
 ## What is still open
 
 - The 3 [new findings](#new-findings) of run 53055952533: `ublue-os/aurora:stable`,
-  `bonito:niri` and `skipjack:xfce`. Their causes are not established. Their
-  issues were filed from [#857](https://github.com/tuna-os/iso-builder/issues/857).
+  `bonito:niri` and `skipjack:xfce`. Their causes are not established. The
+  `skipjack:xfce` issue is
+  [#878](https://github.com/tuna-os/iso-builder/issues/878), and no later run of
+  that cell is recorded (see its
+  [diagnosis](#skipjack-xfce-failure-in-run-53055952533)). The other two issues
+  were filed from [#857](https://github.com/tuna-os/iso-builder/issues/857).
 - A new `run_full` sweep is due after two more tacklebox bumps (see
   [Freshness](#freshness)). [#126](https://github.com/tuna-os/iso-builder/issues/126)
   tracks it.
