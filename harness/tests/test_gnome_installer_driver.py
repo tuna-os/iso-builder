@@ -2517,18 +2517,98 @@ def wheel_events(events):
     return [e for e in events if e[0] == 'click' and len(e) == 3]
 
 
+# Run 53111087198 (wahoo-gnome): the plain leg's frame after the scroll. The
+# passphrase leg's frame is private, so the same layout is assumed for it.
+SCROLLED = json.loads((ROOT / 'tests/fixtures/gnome-installer/run53111087198-scrolled.json').read_text())
+
+
+def scrolled_summary_screen(monkeypatch, rows=None, label='Install', box=None,
+                            size=(1280, 800), state='unknown', fill=None):
+    screen = object.__new__(driver.Screen)
+    screen.width, screen.height = size
+    screen.state = state
+    screen.rows = [(text, tuple(b)) for text, b in (rows or SCROLLED['full_frame'])]
+    screen.lines = [text for text, _ in screen.rows]
+    screen.path = Path('measured-scrolled-summary.png')
+    screen._summary_verified = False
+    screen._install_box_cache = None
+    word = dict(SCROLLED['action']['words'][0], text=label)
+    if box:
+        word.update(zip(('left', 'top', 'width', 'height'), box))
+    words = [word] if label else []
+    real_run = subprocess.run
+
+    def run(args, **kwargs):
+        if args[0] == 'convert' and str(screen.path) in args:
+            assert args[args.index('-crop')+1] == SCROLLED['action']['geometry']
+            return subprocess.CompletedProcess(args, 0, stdout=b'')
+        if args[0] == 'tesseract':
+            return subprocess.CompletedProcess(args, 0, stdout=captured_tsv(words))
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(driver.subprocess, 'run', run)
+    cx, cy = SCROLLED['sample_center']
+    pixels = {(cx+p['offset'][0], cy+p['offset'][1]): tuple(p['rgb']) for p in SCROLLED['points']}
+    left, top, right, _ = SCROLLED['label_region']['box']
+    for y, row in enumerate(SCROLLED['label_region']['rgb_rows'], top):
+        raw = bytes.fromhex(row)
+        for x in range(left, right):
+            pixels[(x, y)] = tuple(raw[(x-left)*3:(x-left)*3+3])
+    screen.rgb = lambda x, y: fill or pixels[(x, y)]
+    return screen
+
+
 @pytest.mark.parametrize('mode', ['plain', 'luks'])
-def test_install_control_below_the_fold_is_scrolled_to_for_evidence_and_never_pressed(tmp_path, mode):
-    screens = screens_up_to_summary(mode) + [SummaryWithoutInstallControl(mode), FakeScreen('unknown')]
+def test_install_below_the_fold_is_pressed_at_its_measured_scrolled_place(tmp_path, monkeypatch, mode):
+    screens = screens_up_to_summary(mode) + [SummaryWithoutInstallControl(mode),
+                                             scrolled_summary_screen(monkeypatch),
+                                             FakeScreen('progress'), FakeScreen('done')]
     rc, result, events = execute(tmp_path, screens, mode)
+    assert rc == 0, result.get('error')
+    assert result['submitted'] and result['completed']
+    assert [e[2] for e in wheel_events(events)] == [{'buttons': 16}] * 8
+    submit = result['clicks'][-1]
+    assert (submit['action'], submit['point'], submit['box']) == (
+        'submit-install', [639, 520], [618, 515, 661, 526])
+    assert events[events.index(('capture', 'summary-scrolled'))+1][1][1:3] == (639, 520)
+    # The passphrase leg keeps no frame or OCR text past password entry.
+    scrolled = [f for f in result['frames'] if f['state'] == 'unknown'][-1]
+    assert scrolled.get('private', False) is (mode == 'luks')
+
+
+def moved(text, dx=0, dy=0):
+    return [[t, [b[0]+dx, b[1]+dy, b[2]+dx, b[3]+dy]] if t == text else [t, b]
+            for t, b in SCROLLED['full_frame']]
+
+
+def changed(text, new):
+    return [[new if t == text else t, b] for t, b in SCROLLED['full_frame']]
+
+
+ERASED = 'Everything on /dev/vda is erased.'
+
+
+@pytest.mark.parametrize('change', [
+    {'label': 'Reinstall'}, {'label': 'Cancel'}, {'label': None},
+    {'box': (2, 15, 43, 11)}, {'box': (23, 2, 43, 11)},
+    {'rows': moved('Selected image', dy=40)}, {'rows': moved('Selected image', dx=40)},
+    {'rows': changed('Selected image', 'Selected')},
+    {'rows': changed('What the install changes', 'What changes')},
+    {'rows': changed(ERASED, 'Everything on /dev/vdb is erased.')},
+    {'rows': moved(ERASED, dy=-60)},
+    {'rows': SCROLLED['full_frame'] + [['Install', [10, 10, 50, 20]]]},
+    {'rows': SCROLLED['full_frame'] + [['/dev/sda', [10, 10, 80, 20]]]},
+    {'state': 'progress'}, {'size': (1920, 1080)}, {'fill': (180, 180, 180)},
+])
+def test_a_scrolled_summary_that_does_not_match_is_never_pressed(tmp_path, monkeypatch, change):
+    screens = screens_up_to_summary('plain') + [SummaryWithoutInstallControl('plain'),
+                                                scrolled_summary_screen(monkeypatch, **change)]
+    rc, result, events = execute(tmp_path, screens)
     assert rc == 1 and not result['submit_attempted'] and not result['submitted']
     assert 'summary page scrolls' in result['error']
     assert 'uncertain OCR words' in result['error']
-    assert [e[2] for e in wheel_events(events)] == [{'buttons': 16}] * 8
     assert 'submit-install' not in [c['action'] for c in result['clicks']]
     assert events[-1] == ('capture', 'summary-scrolled')
-    # The passphrase leg keeps no frame or OCR text past password entry.
-    assert result['frames'][-1].get('private', False) is (mode == 'luks')
 
 
 def test_unreadable_install_control_without_the_new_section_does_not_scroll(tmp_path):
