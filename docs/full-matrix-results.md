@@ -3,12 +3,15 @@
 The latest full sweep of the browser builder, for
 [#126](https://github.com/tuna-os/iso-builder/issues/126).
 
-- Date (UTC): 2026-12-22 to 2026-12-23
-- Run: [51069906969](https://github.com/tuna-os/iso-builder/actions/runs/51069906969) (`workflow_dispatch` on `main`)
-- Commit: [`0f94744500ebe414009ef36ba571e05dab301fe8`](https://github.com/tuna-os/iso-builder/commit/0f94744500ebe414009ef36ba571e05dab301fe8)
+- Date (UTC): 2026-12-31 to 2027-01-01
+- Run: [53055952533](https://github.com/tuna-os/iso-builder/actions/runs/53055952533) (`workflow_dispatch` of `ci.yml` on `main`, `run_full=true`, all editions)
+- Commit: [`80a1e67218b14638d5aa0f43cd066a016e8d1b33`](https://github.com/tuna-os/iso-builder/commit/80a1e67218b14638d5aa0f43cd066a016e8d1b33), which includes the tacklebox bump [`f0ec53c`](https://github.com/tuna-os/iso-builder/commit/f0ec53c) ([#846](https://github.com/tuna-os/iso-builder/pull/846))
 - Planned editions: 79, all finished
-- Green: 48 (browser build and live boot passed)
-- Red: 31 (26 gated by the catalog, 5 new findings)
+- Green: 50 (the cell passed)
+- Red: 29 (26 gated by the catalog, 3 new findings)
+- Browser build: 53 pass, 26 gated
+- Live boot: 50 pass, 2 fail, 1 unknown, 26 not run
+- Encrypted install and reboot: 1 pass, 1 fail, 77 not measured
 
 A green TunaOS cell proves a browser build and a live boot. It does not prove
 an encrypted install or a reboot; this sweep did not measure those for any of
@@ -24,10 +27,53 @@ sweep and update this file:
 - after a change to the edition list (`e2e/editions.json`);
 - at least once per quarter.
 
+Another sweep is due now. After the commit of the latest sweep, `main` got two
+more tacklebox bumps:
+[`9f9f2dc`](https://github.com/tuna-os/iso-builder/commit/9f9f2dc)
+([#868](https://github.com/tuna-os/iso-builder/pull/868)) and
+[`85aa0a0`](https://github.com/tuna-os/iso-builder/commit/85aa0a0)
+([#872](https://github.com/tuna-os/iso-builder/pull/872)). The sweep does not
+measure them.
+[#126](https://github.com/tuna-os/iso-builder/issues/126) tracks this.
+
 ## New findings
 
-These 5 editions failed although the catalog gate did not refuse them. **The
-causes are not established**, except for `projectbluefin/dakota:stable`; for
+These 3 editions failed although the catalog gate did not refuse them. In all
+three, the browser build passed and the `verify-guest` step failed. **The cause
+is not established for any of them.** The errors come from each job's failure
+summary. Each finding has its own issue, filed from
+[#857](https://github.com/tuna-os/iso-builder/issues/857).
+
+- `ublue-os/aurora:stable` (`aurora-stable`, 9.4 GiB ISO): cause not
+  established. The harness reported `ERROR: SSH not available`, after
+  `tcp: kex_exchange_identification: read: Connection reset by peer` and
+  `vsock: root@e2e-vsock: Permission denied (publickey,gssapi-keyex,gss` (cut off
+  in the summary). The serial log has
+  `[FAILED] Failed to start bootloader-update.service - Update bootloader on boot.`
+  This edition passed in [run 51581900579](#aurora-run-51581900579).
+- `bonito:niri` (`bonito-niri`, 12.9 GiB ISO): cause not established. The
+  harness reported `ERROR: live session never painted — nothing to drive`. The
+  serial log has the same `bootloader-update.service` failure. This edition
+  passed in the [2026-12-22 sweep](#the-2026-12-22-sweep).
+- `skipjack:xfce` (`skipjack-xfce`, 10.2 GiB ISO): cause not established. The
+  harness reported `ERROR: live session never painted — nothing to drive`. The
+  serial log has
+  `dracut Warning: Tacklebox: cannot mount live device /dev/disk/by-label/TUNAOS`,
+  but later lines show that the overlay root mounted, so this warning is not
+  shown to be the cause. This edition passed in the
+  [2026-12-22 sweep](#the-2026-12-22-sweep).
+
+## The 2026-12-22 sweep
+
+- Date (UTC): 2026-12-22 to 2026-12-23
+- Run: [51069906969](https://github.com/tuna-os/iso-builder/actions/runs/51069906969) (`workflow_dispatch` on `main`)
+- Commit: [`0f94744500ebe414009ef36ba571e05dab301fe8`](https://github.com/tuna-os/iso-builder/commit/0f94744500ebe414009ef36ba571e05dab301fe8)
+- Planned editions: 79, all finished
+- Green: 48. Red: 31 (26 gated by the catalog, 5 new findings).
+
+These 5 editions failed although the catalog gate did not refuse them. The
+causes were not established by that sweep, and only the
+`projectbluefin/dakota:stable` cause was established later; for
 `ublue-os/aurora:stable`, a later run shows a likely one.
 
 - `marlin:niri`: the browser build passed (12.1 GiB ISO); the live boot (guest) step failed with exit code 2.
@@ -41,8 +87,8 @@ causes are not established**, except for `projectbluefin/dakota:stable`; for
 - `ublue-os/aurora:stable`: the browser build failed, with no ISO on disk; the live boot did not run.
   A re-run on `main` ([51273148225](https://github.com/tuna-os/iso-builder/actions/runs/51273148225))
   reached the 20-minute inspect limit while layers were still being processed
-  (part 216 of 256). This sweep did not capture its own error, so the same cause
-  is likely here but not proven
+  (part 216 of 256). That sweep did not capture its own error, so the same cause
+  is likely but not proven
   ([#823](https://github.com/tuna-os/iso-builder/issues/823)). It passed later:
   see the [aurora run](#aurora-run-51581900579).
 
@@ -52,8 +98,7 @@ causes are not established**, except for `projectbluefin/dakota:stable`; for
 - Run: [51269643000](https://github.com/tuna-os/iso-builder/actions/runs/51269643000) (`workflow_dispatch` on `main`)
 - Green: 2. Red: 3.
 
-This run does not change the sweep's table or totals, which describe the sweep
-only. The two green cells prove a browser build and a live boot, not an
+This run is not part of the 2026-12-22 sweep's totals. The two green cells prove a browser build and a live boot, not an
 encrypted install or a reboot. Why they passed this time is not established.
 
 - `marlin:kde-nvidia`: green.
@@ -63,7 +108,7 @@ encrypted install or a reboot. Why they passed this time is not established.
   directs niri cells to `runner=karnataka-gpu`, because the hosted runners have
   no GPU, so the next measurement belongs there. The missing GPU is a likely
   explanation, not a proven one: `bonito:niri` passed on the hosted runner in
-  the sweep. `marlin:niri` passed later: see the
+  the 2026-12-22 sweep. `marlin:niri` passed later: see the
   [follow-up run](#follow-up-run-of-2-findings).
 - `ublue-os/aurora:stable`: red. The browser build reached the fixed 20-minute
   inspect limit at `Downloading the system (part 221 of 256)`. The 5-minute stall
@@ -86,8 +131,7 @@ encrypted install or a reboot. Why they passed this time is not established.
 - Run: [51331332397](https://github.com/tuna-os/iso-builder/actions/runs/51331332397) (`workflow_dispatch` on `main`)
 - Green: 1. Red: 1.
 
-This run does not change the sweep's table or totals, which describe the sweep
-only.
+This run is not part of the 2026-12-22 sweep's totals.
 
 - `marlin:niri`: green. This proves a browser build and a live boot only, not an
   encrypted install or a reboot. Why it passed this time is not established.
@@ -100,8 +144,7 @@ only.
   The cause is still not established
   ([#822](https://github.com/tuna-os/iso-builder/issues/822)). The run started
   before [#830](https://github.com/tuna-os/iso-builder/pull/830) merged, so its
-  failure summary has no `serial:` lines. The next run of this cell should show
-  them.
+  failure summary has no `serial:` lines.
 
 ## Aurora run 51581900579
 
@@ -110,8 +153,7 @@ only.
 - Commit: [`009a9a016ee2e936364fd25f115c5d671ebcfe0e`](https://github.com/tuna-os/iso-builder/commit/009a9a016ee2e936364fd25f115c5d671ebcfe0e)
 - Green: `ublue-os/aurora:stable` (`aurora-stable`).
 
-This run does not change the sweep's table or totals, which describe the sweep
-only. `aurora-stable` is a `qualify: false` reference cell, so its guest step
+This run is not part of any full sweep's totals. `aurora-stable` is a `qualify: false` reference cell, so its guest step
 installs with LUKS and reboots the installed system (`full-guest-verify` in the
 [justfile](../justfile)). The run is older than the tacklebox bump
 [`f0ec53c`](https://github.com/tuna-os/iso-builder/commit/f0ec53c)
@@ -126,8 +168,7 @@ measure the current engine.
   [`f0ec53c`](https://github.com/tuna-os/iso-builder/commit/f0ec53c), the tacklebox bump) merged
 - Green: 1. Red: 1.
 
-This run does not change the sweep's table or totals, which describe the sweep
-only.
+This run is not part of any full sweep's totals.
 
 - `yellowfin:gnome` (`yellowfin-gnome`): the full-matrix cell was green. This
   proves a browser build and a live boot only, not an encrypted install or a
@@ -135,14 +176,15 @@ only.
 - `projectbluefin/dakota:stable` (`bluefin-dakota`): red at the `verify-guest`
   step. The browser build passed (9.5 GiB ISO). The failure was open at the time
   of this run
-  ([#822](https://github.com/tuna-os/iso-builder/issues/822)); it is now a
-  [documented exception](#documented-exception-bluefin-dakota). See
+  ([#822](https://github.com/tuna-os/iso-builder/issues/822)); it later had a
+  documented exception, which
+  [has ended](#the-bluefin-dakota-exception-has-ended). See
   [the diagnosis](#dakota-ssh-failure-in-run-52769435925).
 
 ### Dakota SSH failure in run 52769435925
 
 This comes from the `full-bluefin-dakota-diag` artifact of the run. The cell was
-not measured again.
+not measured again for this diagnosis.
 
 The failed boot is the live system, before any install. The harness reported
 `ERROR: SSH not available`, from the first SSH wait in `run_install`. The
@@ -261,9 +303,9 @@ and that the server is `/usr/bin/sshd -i`.
 The harness now passes one more SMBIOS credential,
 `systemd.unit-dropin.sshd-vsock.socket`, which makes the socket run
 `ssh-keygen -A` before it listens. It creates only missing keys, in the guest
-that the harness boots, and changes no LUKS or reboot check. No VM has run this
-change. The next `only=bluefin-dakota` run on `main` must show whether the login
-now succeeds, and what the install and reboot then do.
+that the harness boots, and changes no LUKS or reboot check. Run
+[52820575630](#dakota-install-failure-in-run-52820575630) was the first to show
+that the login then succeeded.
 
 ### Dakota install failure in run 52820575630
 
@@ -281,23 +323,18 @@ The generic install path (`run_install_generic`) ran `bootc install to-disk`
 without probing the image backend. It now runs the same probe as the fisherman
 path on the pulled image. For a composefs-native image it adds
 `--composefs-backend --bootloader systemd`, and for a sealed image
-`--filesystem ext4`. No VM has run this change. The next `only=bluefin-dakota`
-run on `main` must show what the install and reboot then do.
+`--filesystem ext4`. In full sweep
+[53055952533](https://github.com/tuna-os/iso-builder/actions/runs/53055952533),
+`bluefin-dakota` then passed the LUKS install and reboot.
 
 ## What is still open
 
-- Of the 5 findings, 4 have since passed: `yellowfin:gnome-nvidia`,
-  `marlin:kde-nvidia` and `marlin:niri` passed a browser build and a live boot,
-  and `ublue-os/aurora:stable` passed with a LUKS install and reboot in
-  [run 51581900579](#aurora-run-51581900579).
-- `projectbluefin/dakota:stable` is not green and its encrypted install and
-  reboot are unmeasured. It is a
-  [documented exception](#documented-exception-bluefin-dakota), not a pass.
-- A new `run_full` sweep is due: the tacklebox bump
-  [`f0ec53c`](https://github.com/tuna-os/iso-builder/commit/f0ec53c)
-  ([#846](https://github.com/tuna-os/iso-builder/pull/846)) requires one (see
-  [Freshness](#freshness)), and this file records no full sweep since. That
-  sweep also ends the dakota exception.
+- The 3 [new findings](#new-findings) of run 53055952533: `ublue-os/aurora:stable`,
+  `bonito:niri` and `skipjack:xfce`. Their causes are not established. Their
+  issues were filed from [#857](https://github.com/tuna-os/iso-builder/issues/857).
+- A new `run_full` sweep is due after two more tacklebox bumps (see
+  [Freshness](#freshness)). [#126](https://github.com/tuna-os/iso-builder/issues/126)
+  tracks it.
 - The 26 [gated editions](#gated-by-the-catalog) stay gated until each has a
   qualification receipt. This is not a pass and not an approved exception.
   [#833](https://github.com/tuna-os/iso-builder/issues/833) covers the strict
@@ -320,7 +357,7 @@ a warm boot
 ([`build-qualification-receipt.py`](../scripts/build-qualification-receipt.py)).
 
 These receipts are older evidence, from before the 2026-12-22 sweep and the
-tacklebox bump. The sweep did not produce them, and they do not show that
+tacklebox bumps. No full sweep produced them, and they do not show that
 current `main` passes. The catalog check is
 [not cryptographic verification of a receipt](QUALIFICATION.md#incomplete-catalog-provenance).
 
@@ -410,33 +447,16 @@ The other 25 are `no-qualification-receipt`:
 `flounder-sid:kde`, `guppy:kde`, `wahoo:kde`, `skipjack:kde-hwe`,
 `albacore:kde-hwe`, `marlin:kde-cachyos`, `flounder-sid:kde-nvidia`
 
-## Documented exception: bluefin-dakota
+## The bluefin-dakota exception has ended
 
-Dated 2026-12-31, for
-[#822](https://github.com/tuna-os/iso-builder/issues/822). The hive-lite decider
-approved it on the maintainer's behalf. It covers the reference cell
-`bluefin-dakota` (`projectbluefin/dakota:stable`).
-
-- The cell is not green. This is not a pass or a qualification.
-- The latest run recorded in this file,
-  [52820575630](#dakota-install-failure-in-run-52820575630), built the ISO and
-  reached the live system over SSH. `bootc install` then failed for lack of
-  bootupd.
-- The harness fix for that
-  ([#855](https://github.com/tuna-os/iso-builder/pull/855), commit
-  [`7852c07`](https://github.com/tuna-os/iso-builder/commit/7852c07)) is on
-  `main` with a unit test, but this file records no VM run of it.
-- The encrypted install and reboot of this reference cell are therefore
-  unmeasured. This sweep's evidence gives no assurance for that path.
-- `aurora-stable` is the other reference cell. It passed in
-  [run 51581900579](#aurora-run-51581900579), which does not cover this gap.
-- The exception ends at the next `run_full` sweep that the
-  [Freshness](#freshness) section requires (tacklebox bump, edition list change,
-  or quarterly). That sweep must include this cell. A green result removes the
-  exception. A red result gets a new issue with the errors from
-  `guest-verify.log` and `serial.log` in `full-bluefin-dakota-diag`.
-- To measure it sooner, dispatch `ci.yml` on `main` with `run_full=true` and
-  `only=bluefin-dakota`.
+The documented exception for `bluefin-dakota`
+(`projectbluefin/dakota:stable`,
+[#822](https://github.com/tuna-os/iso-builder/issues/822)), dated 2026-12-31,
+ended with run
+[53055952533](https://github.com/tuna-os/iso-builder/actions/runs/53055952533).
+The cell was green: it built the ISO, booted the live system, installed with
+LUKS and rebooted the installed system. This does not measure later commits
+(see [Freshness](#freshness)).
 
 ## Gated by the catalog
 
@@ -477,6 +497,10 @@ expected. The reason comes from the snapshot.
 - `not run`: the cell did not reach this step.
 - `not measured`: the sweep does not test this for the edition.
 - `not in catalog`: a reference edition, which the catalog does not list.
+- `unknown`: one step covers live boot, install and reboot for a reference
+  edition. When that step fails, the report cannot say whether the live boot
+  passed. The `fail` under `Encrypted install and reboot` is the outcome of the
+  whole step; for `aurora-stable`, SSH failed before the install.
 
 `Live boot` is the outcome of the whole guest step. The advisory installer
 walkthrough is not in this table. It is in the `full-matrix-report-*` artifact
@@ -491,7 +515,7 @@ of the run, which GitHub keeps for 90 days.
 | `flounder-sid:gnome` | pass | pass | not measured | qualified (2026-11-14) |
 | `grouper:gnome` | pass | pass | not measured | qualified (2026-11-12) |
 | `grouper:gnome-zfs` | gated | not run | not measured | unqualified (no-qualification-receipt) |
-| `marlin:niri` | pass | fail | not measured | qualified (2026-11-19) |
+| `marlin:niri` | pass | pass | not measured | qualified (2026-11-19) |
 | `skipjack:gnome` | pass | pass | not measured | qualified (2026-11-11) |
 | `albacore:gnome` | pass | pass | not measured | qualified (2026-11-15) |
 | `guppy:gnome` | gated | not run | not measured | unqualified (no-qualification-receipt) |
@@ -502,7 +526,7 @@ of the run, which GitHub keeps for 90 days.
 | `bonito-rawhide:gnome-hwe` | gated | not run | not measured | unqualified (no-qualification-receipt) |
 | `gurnard:pantheon` | pass | pass | not measured | qualified (2026-11-20) |
 | `skipjack:gnome-nvidia` | pass | pass | not measured | qualified (2026-11-11) |
-| `yellowfin:gnome-nvidia` | fail | not run | not measured | qualified (2026-11-08) |
+| `yellowfin:gnome-nvidia` | pass | pass | not measured | qualified (2026-11-08) |
 | `albacore:gnome-nvidia` | pass | pass | not measured | qualified (2026-11-15) |
 | `bonito:gnome-nvidia` | gated | not run | not measured | unqualified (inherited-live-overlay-stale) |
 | `marlin:gnome-nvidia` | pass | pass | not measured | qualified (2026-11-06) |
@@ -525,7 +549,7 @@ of the run, which GitHub keeps for 90 days.
 | `yellowfin:niri` | gated | not run | not measured | unqualified (no-qualification-receipt) |
 | `albacore:niri` | gated | not run | not measured | unqualified (no-qualification-receipt) |
 | `skipjack:niri` | gated | not run | not measured | unqualified (no-qualification-receipt) |
-| `bonito:niri` | pass | pass | not measured | qualified (2026-11-22) |
+| `bonito:niri` | pass | fail | not measured | qualified (2026-11-22) |
 | `sailfin:niri` | gated | not run | not measured | unqualified (no-qualification-receipt) |
 | `bonito-rawhide:niri` | gated | not run | not measured | unqualified (no-qualification-receipt) |
 | `grouper:xfce` | pass | pass | not measured | qualified (2026-11-14) |
@@ -534,7 +558,7 @@ of the run, which GitHub keeps for 90 days.
 | `albacore:xfce` | pass | pass | not measured | qualified (2026-11-20) |
 | `bonito:xfce` | pass | pass | not measured | qualified (2026-11-13) |
 | `yellowfin:xfce` | pass | pass | not measured | qualified (2026-11-20) |
-| `skipjack:xfce` | pass | pass | not measured | qualified (2026-11-21) |
+| `skipjack:xfce` | pass | fail | not measured | qualified (2026-11-21) |
 | `guppy:xfce` | gated | not run | not measured | unqualified (no-qualification-receipt) |
 | `bonito-rawhide:xfce` | pass | pass | not measured | qualified (2026-11-14) |
 | `flounder-sid:xfce` | pass | pass | not measured | qualified (2026-11-14) |
@@ -558,8 +582,8 @@ of the run, which GitHub keeps for 90 days.
 | `skipjack:kde-nvidia` | pass | pass | not measured | qualified (2026-11-16) |
 | `albacore:kde-nvidia` | pass | pass | not measured | qualified (2026-11-16) |
 | `bonito:kde-nvidia` | pass | pass | not measured | qualified (2026-11-19) |
-| `marlin:kde-nvidia` | fail | not run | not measured | qualified (2026-11-16) |
+| `marlin:kde-nvidia` | pass | pass | not measured | qualified (2026-11-16) |
 | `flounder:kde-nvidia` | pass | pass | not measured | qualified (2026-11-14) |
 | `flounder-sid:kde-nvidia` | gated | not run | not measured | unqualified (no-qualification-receipt) |
-| `projectbluefin/dakota:stable` | fail | not run | not run | not in catalog |
-| `ublue-os/aurora:stable` | fail | not run | not run | not in catalog |
+| `projectbluefin/dakota:stable` | pass | pass | pass | not in catalog |
+| `ublue-os/aurora:stable` | pass | unknown | fail | not in catalog |
