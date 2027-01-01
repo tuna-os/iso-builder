@@ -65,7 +65,8 @@ come from each job's failure summary. Each finding has its own issue:
   [diagnosis](#bonito-niri-failures-in-runs-53055952533-and-53121706345).
   Issue: [#877](https://github.com/tuna-os/iso-builder/issues/877).
 - `skipjack:xfce` (`skipjack-xfce`, 10.2 GiB ISO): the XFCE compositor, xfwl4,
-  found no render node on the hosted runner, so the screen stayed blank. The
+  refused the guest's software EGL renderer (no virgl on the hosted runner), so
+  the screen stayed blank. The
   harness reported `ERROR: live session never painted — nothing to drive`. The
   cell passed in a later run, but that run did not paint a session either. See
   the [diagnosis](#skipjack-xfce-failure-in-run-53055952533)
@@ -356,11 +357,19 @@ No documented exception is added.
 The guest journal of the green run has, at 10:34:31:
 
 ```text
+INFO xfwl4::backend::udev: Using renderD128 as primary GPU
 WARN xfwl4::backend::udev::device: failed to initialize gpu err=NoRenderNode
 ERROR xfwl4: Failed to initialize primary GPU node
 ```
 
-The red run's journal has the same two messages. In both, greetd then repeats
+The name `NoRenderNode` does not mean that `/dev/dri/renderD128` was missing:
+xfwl4 selected that node, as the first line shows. In
+[xfwl4's `device.rs`](https://gitlab.xfce.org/xfce/xfwl4/-/blob/main/src/backend/udev/device.rs),
+the warning's code path returns this error when the EGL device is a software
+renderer. Here that follows from the guest having no virgl. This reading comes
+from the upstream `main` source, not from the version packaged in the image.
+
+The red run's journal has the same three messages. In both, greetd then repeats
 `error: check_children: greeter exited without creating a session` and ends with
 `greetd.service: Failed with result 'start-limit-hit'`, at 75.3 s (red) and
 15.0 s (green) after the kernel started. The `10-ready` frames of the two runs
@@ -408,7 +417,9 @@ cell.
   stall. The timing fits, but the logs do not name the call.
 - That the engine bump changed which frame the harness caught. The stall is
   after GRUB, and the capture is timed from the start of QEMU.
-- That xfwl4 draws with a render node. Neither run had one.
+- That xfwl4 draws under virgl. Neither run had it. A run of `ci.yml` with
+  `run_full=true`, `only=skipjack-xfce` and `runner=karnataka-gpu` would settle
+  this (see [runners](../README.md#where-the-guest-runs-runner)).
 - Whether the pass in the [2026-12-22 sweep](#the-2026-12-22-sweep), or other
   green cells, also passed the paint check on a GRUB frame. Their artifacts were
   not read for this record.
