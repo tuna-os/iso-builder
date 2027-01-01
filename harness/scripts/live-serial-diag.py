@@ -41,7 +41,8 @@ PROBES = (
 # The installer frontend keeps its log in the live session only, and its page
 # does not show the end of it. The tail stays under probe()'s 60000-byte cap.
 INSTALLER_LOG_PROBES = (
-    ('installer-log', 'for f in ~/.var/app/org.tunaos.Installer*/.local/state/tuna-installer/install.log; '
+    ('installer-log', 'for f in ~/.var/app/org.tunaos.Installer*/.local/state/tuna-installer/install.log '
+                      '~/.var/app/org.bootcinstaller.Installer/cache/bootc-installer/installer-debug.log; '
                       'do echo "--- $f"; tail -n 300 "$f" | cut -c1-400 | tail -c 50000; done'),
 )
 PROMPT = rb'[$#] ?$'

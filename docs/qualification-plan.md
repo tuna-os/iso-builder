@@ -5,7 +5,7 @@ from `app/public/catalog-snapshot.json` as committed (`generatedAt`
 2026-12-05). Check the snapshot again before you dispatch a cell: a newer import
 can change a status.
 
-This plan records no new receipt. The runs made so far, `wahoo-gnome` and
+This plan records no new receipt. The runs made so far, of `wahoo-gnome` and
 `yellowfin-niri`, failed and are described under [Batches](#batches). `guppy:gnome`
 is left to [#833](https://github.com/tuna-os/iso-builder/issues/833).
 
@@ -74,10 +74,45 @@ The plain leg's summary frame also shows `XFS`.
   not finish. See [harness/README.md](../harness/README.md).
 - **Also seen, not the stop:** the live boot printed `not ok - /usr is read-only`,
   and the branding report failed `boot.bls` (`branding_policy=report`).
-- **Installer log:** this failure does not need it. Note that the capture added
-  after yellowfin-niri reads only `~/.var/app/org.tunaos.Installer*`, not the
-  GNOME installer's `org.bootcinstaller.Installer`. A GNOME install that fails
-  after it is submitted would not keep its log through that capture.
+- **Installer log:** this failure does not need it.
+
+[Run 53098606219](https://github.com/tuna-os/iso-builder/actions/runs/53098606219)
+(`wahoo-gnome`, main at 0eafada, so with #866 and without #867) is red at
+`strict-guest`. The XFS fix got it past the card check: on the plain summary,
+target, filesystem, encryption, image and erase warning all read as expected.
+Both legs then stopped with:
+
+```text
+not ok - strict GNOME GUI transaction: summary crop contains uncertain OCR words
+```
+
+Neither leg pressed Install, so no install or reboot was measured.
+
+- **Cause (plain):** this installer adds a "What the install changes" section to
+  the summary, and the Install button is not on screen. Its 90x35 crop at
+  (595,645) holds blank card and the card's edge, which tesseract reads as `re`
+  at confidence 8.8 (reproduced from the frame with tesseract 5.5.5; the floor
+  is 40). No crop or image preprocessing can find a button that is not there.
+- **LUKS:** the same error string at the summary. Its frame is private (it
+  follows password entry), so the failing crop is not shown. The same layout is
+  the likely cause.
+- **Harness change:** when the Install control cannot be read and the page has
+  that section, the driver now wheels the summary to its end, captures
+  `summary-scrolled` and stops. It does not press anything, and the confidence
+  floor is unchanged. Where the button sits after scrolling is **not measured**,
+  so `wahoo-gnome` still cannot pass. No guest has run the scroll yet.
+- **Next:** run `wahoo-gnome` again, take the plain leg's `summary-scrolled`
+  frame, and measure the Install control from it. Other cells that ship this
+  installer bundle will stop the same way.
+- **Installer digest:** still
+  `sha256:020299cea403ed4f3f7d0bbff54291101f253ea02eedaa1914c86ddafe5b4815`,
+  still unmeasured. None is pinned: the walkthrough did not finish.
+- **Installer log:** both captures read `(timed out)`, and the serial logs show
+  `syntax error near unexpected token` for the cut-off probe, which #867
+  addresses. The guest journal shows the GNOME installer logging to
+  `~/.var/app/org.bootcinstaller.Installer/cache/bootc-installer/installer-debug.log`,
+  and the capture now reads that file too. Whether it holds the full output of an
+  install is not confirmed.
 
 The other four batch 1 cells do not share this cause in the same way. The GNOME
 driver expects btrfs for all four. Check the recipe each one boots with against

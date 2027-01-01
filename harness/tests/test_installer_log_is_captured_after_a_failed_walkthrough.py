@@ -38,6 +38,19 @@ def test_the_probe_reads_the_end_of_the_installer_log(tmp_path):
     assert 'the real error' in got
 
 
+def test_the_probe_reads_the_gnome_installer_debug_log(tmp_path):
+    # Run 53098606219's guest journal: "Logging to /var/home/liveuser/.var/app/
+    # org.bootcinstaller.Installer/cache/bootc-installer/installer-debug.log".
+    (_, command), = diag.INSTALLER_LOG_PROBES
+    log = tmp_path / '.var/app/org.bootcinstaller.Installer/cache/bootc-installer/installer-debug.log'
+    log.parent.mkdir(parents=True)
+    log.write_text('the real error\n')
+    got = subprocess.run(['bash', '-c', f'{{ {command} ; }} 2>&1 | head -c 60000'],
+                         env={'HOME': str(tmp_path), 'PATH': '/usr/bin:/bin'},
+                         capture_output=True, text=True).stdout
+    assert 'the real error' in got
+
+
 def run_installer_log_mode(tmp_path, lost=0):
     """Run --installer-log against a fake getty and shell.
 
