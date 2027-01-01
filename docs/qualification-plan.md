@@ -45,6 +45,14 @@ The order is by runner and desktop. Batch 1 needs no GPU host. The others need
 | 4 | COSMIC | `karnataka-gpu` | `sailfin-cosmic`, `wahoo-cosmic`, `hummingbird-cosmic` |
 | 5 | XFCE, Pantheon | `karnataka-gpu` | `sailfin-xfce`, `guppy-xfce`, `marlin-pantheon` |
 
+Batch 3, `yellowfin-niri`:
+[run 53065397134](https://github.com/tuna-os/iso-builder/actions/runs/53065397134)
+failed at the installer's welcome page, on both the plain and the LUKS leg. The
+live page now offers "Install now" where the harness looked for "Get started".
+The change that adds this note fixes the harness, but no receipt exists yet:
+run `yellowfin-niri` again. That run may then stop only on the unmeasured
+installer digest. Pin it as [harness/README.md](../harness/README.md) describes.
+
 `flounder-sid-kde` is first in batch 2 because `flounder-sid:kde-nvidia` can
 inherit its receipt.
 
