@@ -284,8 +284,51 @@ path on the pulled image. For a composefs-native image it adds
 `--filesystem ext4`. No VM has run this change. The next `only=bluefin-dakota`
 run on `main` must show what the install and reboot then do.
 
+## Skipjack XFCE failure in run 53055952533
+
+[53055952533](https://github.com/tuna-os/iso-builder/actions/runs/53055952533)
+was a full sweep of `main` at
+[`80a1e67`](https://github.com/tuna-os/iso-builder/commit/80a1e67). This file
+does not record its totals.
+`skipjack:xfce` (`skipjack-xfce`) built its ISO (10.2 GiB) and failed at
+`verify-guest` ([#878](https://github.com/tuna-os/iso-builder/issues/878)):
+
+```text
+ERROR: live session never painted — nothing to drive
+serial: dracut Warning: Tacklebox: cannot mount live device /dev/disk/by-label/TUNAOS
+```
+
+**The cause is not established, and the cell is not a documented exception.**
+The diagnosis below comes from the job's failure summary, as #878 reports it,
+and from the engine source. Nobody has read the `full-skipjack-xfce-diag`
+artifact for it.
+
+- The error means that the framebuffer stayed blank for the whole paint wait
+  (120 s by default).
+- The dracut warning alone does not show a failed boot. Later serial lines show
+  the overlay root mounted and the runtime checks running at about 66 s.
+- The run used tacklebox `d5324fb`. The mount step that prints the warning is
+  the same in `v0.2.0` (the engine of the 2026-12-22 sweep, where the cell
+  passed), `d5324fb` and `cfc70ce`.
+- Not proven: a 60 s early-boot stall left too little of the paint wait. Up to
+  `d5324fb`, the boot hook ran `udevadm control --reload` before udevd started
+  when it had no initqueue directory, and that call waits 60 s.
+  [`cfc70ce`](https://github.com/tuna-os/iso-builder/pull/872) removes the call.
+  `v0.2.0` also had it, so it does not explain the change by itself, and it is
+  not known whether this image takes that branch.
+
+Next measurement: dispatch `ci.yml` on `main` with `run_full=true` and
+`only=skipjack-xfce`. `main` now pins tacklebox `cfc70ce`, so a green cell does
+not tell an intermittent failure from one that the engine bump removed. In both
+results, read `serial.log` in the diagnostics artifact: the time of the first
+kernel and userspace lines shows whether a 60 s gap exists, and the display
+manager lines show why a red cell stayed blank.
+
 ## What is still open
 
+- `skipjack:xfce` failed in
+  [run 53055952533](#skipjack-xfce-failure-in-run-53055952533). The cause is not
+  established and no later run of the cell is recorded.
 - Of the 5 findings, 4 have since passed: `yellowfin:gnome-nvidia`,
   `marlin:kde-nvidia` and `marlin:niri` passed a browser build and a live boot,
   and `ublue-os/aurora:stable` passed with a LUKS install and reboot in
