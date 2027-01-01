@@ -53,6 +53,30 @@ The change that adds this note fixes the harness, but no receipt exists yet:
 run `yellowfin-niri` again. That run may then stop only on the unmeasured
 installer digest. Pin it as [harness/README.md](../harness/README.md) describes.
 
+[Run 53077890771](https://github.com/tuna-os/iso-builder/actions/runs/53077890771)
+(main at f34c10d) is red at `strict-guest`. It got past the welcome page, and
+the installer accepted both installs. Both legs then showed "Step 9 of 9 · Done,
+Installation failed, Check the installation log for details":
+
+- plain: last progress "Step 7 of 8 — Configuring your system";
+- LUKS: last progress "Step 8 of 9 — Configuring your system".
+
+The harness reports `not ok - strict Niri GUI transaction: installer reported
+failure`. **The run does not show the cause.** The log panel in the frames stays
+near partitioning, and the serial logs hold no installer error. The installer's
+own log
+(`~/.var/app/org.tunaos.InstallerNiri/.local/state/tuna-installer/install.log`)
+was lost with the live guest. So the owner of the fault (fisherman,
+bootc-installer, the image or the harness) is not known, and no digest is pinned:
+the unmeasured digest is not the only stop.
+
+The harness now reads the end of that log over the serial console when a strict
+walkthrough fails, into `installer-log-<mode>.txt` in the diagnostics. Run
+`yellowfin-niri` again and read that file before you dispatch the rest of batch
+3. The other four niri cells use the same installer and are likely to fail the
+same way. Other batches may share it too if the fault is in fisherman's
+configuration step, which the logs cannot yet tell.
+
 `flounder-sid-kde` is first in batch 2 because `flounder-sid:kde-nvidia` can
 inherit its receipt.
 
